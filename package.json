@@ -49,11 +49,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/NieLingfeng/Nautilus.git"
+    "url": "git://github.com/OWNER/dsh-nautilus.git"
   },
-  "homepage": "https://github.com/NieLingfeng/Nautilus#readme",
+  "homepage": "https://github.com/OWNER/dsh-nautilus#readme",
   "bugs": {
-    "url": "https://github.com/NieLingfeng/Nautilus/issues"
+    "url": "https://github.com/OWNER/dsh-nautilus/issues"
   },
   "scripts": {
     "release:check": "node scripts/release-check.mjs",
