@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Nautilus",
+    "description": "The learning layer for DSH: cross-session memory, group chat, external experts, compounding skill cards, and a whitebox dashboard. Same model, better with use.",
+    "detail": "docs/DETAIL.md"
+  }
+}
