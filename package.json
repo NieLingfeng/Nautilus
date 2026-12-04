@@ -1,17 +1,18 @@
 {
   "name": "dsh-nautilus",
-  "version": "1.0.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
-  "description": "跨会话记忆 + 微聊群 + 任务方案投票 + 受保护协议（终极知识库）：面向 DeepSeek Harness 的开源插件包。",
+  "description": "DSH 的「学习层」可视化工作台：跨会话记忆 + 微聊群 + 任务方案投票 + 受保护协议（终极知识库），装好即在右侧栏得到一个完整面板。",
   "keywords": [
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
     "memory",
-    "rag",
-    "memo",
-    "cross-session"
+    "cross-session",
+    "workbench",
+    "group-chat",
+    "ui"
   ],
   "license": "MIT",
   "icon": "icon.svg",
@@ -34,7 +35,9 @@
     "icon.svg",
     "README.md",
     "LICENSE",
-    "PUBLISH.md"
+    "PUBLISH.md",
+    "scripts/",
+    "installer/"
   ],
   "dsh": {
     "bundle": {
@@ -49,11 +52,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git://github.com/OWNER/dsh-nautilus.git"
+    "url": "git+https://github.com/NieLingfeng/Nautilus.git"
   },
-  "homepage": "https://github.com/OWNER/dsh-nautilus#readme",
+  "homepage": "https://github.com/NieLingfeng/Nautilus#readme",
   "bugs": {
-    "url": "https://github.com/OWNER/dsh-nautilus/issues"
+    "url": "https://github.com/NieLingfeng/Nautilus/issues"
   },
   "scripts": {
     "release:check": "node scripts/release-check.mjs",

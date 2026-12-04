@@ -1,34 +1,48 @@
 # 发布到 GitHub
 
-本仓库只发布源码，不带任何运行时数据。
-
-## 打包
-
-```bash
-cd dsh-nautilus
-npm pack                     # 产出 dsh-nautilus-4.0.0.tgz（可选，用于分发安装包）
-tar -czf ../dsh-nautilus-4.0.0-src.tar.gz --exclude node_modules .
-```
-
-## 推到 GitHub
-
-```bash
-cd dsh-nautilus
-git init -b main
-git add -A
-git status --short           # 确认没有 *.jsonl / nautilus/ / *.tgz
-git commit -m "dsh-nautilus v4.0.0: layered memory, entity graph, plan aggregation, reflection, protected protocols"
-git remote add origin git@github.com:<你的账号>/dsh-nautilus.git
-git push -u origin main
-```
+本仓库只发布插件源码，不带运行时数据。仓库根目录就是插件包根目录（`package.json`、`cordis.patch.yml`、`lib/` 都在根上），所以 `dsh plugin add github:<账号>/<仓库名>` 可以直接安装。
 
 ## 发布前自检
 
 ```bash
 node --check lib/index.js && node --check lib/client.js && node --check lib/graph.js
-node bench/tools.mjs && node bench/dataset.mjs && node bench/run.mjs          # 消融基准，应输出 100% / 43%
-npm pack --dry-run --json | grep -q '"lib/graph.js"'  # 产物完整性
-git ls-files | grep -E '\.(jsonl|tgz|log)$' && echo "有运行时数据，停下" || echo OK
+npm pack --dry-run --json
+git ls-files | grep -E '\.(jsonl|tgz|log)$|api-token' && echo "有运行时数据，停下" || echo OK
 ```
 
-容器里没有 git，git 部分请在有 git 的机器上执行。
+确认 `bench/.tools-root/`、`*.jsonl`、`*.tgz`、`README-交付.md` 都没有被提交。
+
+## 推送到 GitHub
+
+```bash
+cd dsh-nautilus
+git init -b main
+git add -A
+git status --short
+git commit -m "dsh-nautilus v1.4.0: workbench window, session view, desktop token fix"
+git remote add origin git@github.com:<账号>/<仓库名>.git
+git push -u origin main
+```
+
+## 发布 Release（可选，方便别人下载 tgz）
+
+先打插件包：
+
+```bash
+npm pack
+```
+
+再用仓库里的脚本上传（PowerShell，需要 `GH_TOKEN`，至少 `contents:write`）：
+
+```powershell
+$env:GH_TOKEN = "github_pat_xxx"
+.\scripts\publish-github.ps1 -Repo "<账号>/<仓库名>" -Tag "v1.4.0" -Tgz "<插件包路径>\dsh-nautilus-1.4.0.tgz"
+```
+
+## 别人怎么装
+
+```bash
+dsh plugin --profile <profile> add github:<账号>/<仓库名>
+```
+
+装完重启 DSH：右侧栏「Nautilus」→「打开工作台」。
