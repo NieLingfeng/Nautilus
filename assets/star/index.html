@@ -1,0 +1,2632 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Nautilus · Neural Galaxy Tree</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #03050c; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  .hud { position: fixed; left: 26px; top: 22px; z-index: 5; pointer-events: none;
+    color: #e6fbff; font: 12px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: .04em;
+    text-shadow: 0 0 18px rgba(56,240,255,.35); }
+  .hud b { display: block; font-size: 17px; font-weight: 650; letter-spacing: .26em; }
+  .hud span { color: #7fb6c9; font-size: 10.5px; letter-spacing: .16em; }
+  .legend { position: fixed; left: 26px; bottom: 20px; z-index: 5; pointer-events: none;
+    display: flex; flex-wrap: wrap; gap: 14px; color: #8fb7c9; font: 10.5px/1.6 system-ui, sans-serif; }
+  .legend i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
+  .hint { position: fixed; right: 24px; bottom: 18px; z-index: 5; pointer-events: none;
+    color: #4f7d90; font: 10.5px/1.7 system-ui, sans-serif; text-align: right; letter-spacing: .08em; }
+  .loading { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: #03050c;
+    color: #6fd7ff; font: 12px/1.6 system-ui, sans-serif; letter-spacing: .2em; transition: opacity .6s; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/dsh-nautilus/star-asset?p=vendor/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<div class="hud"><b>NAUTILUS</b><span>NEURAL GALAXY TREE / DSH</span></div>
+<div class="legend">
+  <span><i style="background:#ffc94a"></i>Semantic</span>
+  <span><i style="background:#3fa9ff"></i>Episodic</span>
+  <span><i style="background:#ff3b5c"></i>RSI Alert</span>
+  <span><i style="background:#3dffb0"></i>Group</span>
+  <span><i style="background:#9d7bff"></i>Plan</span>
+  <span><i style="background:#ff8a3d"></i>Vault</span>
+  <span><i style="background:#ffe9a8"></i>Skill</span>
+</div>
+<div class="hint">拖动旋转 · 滚轮缩放 · 悬浮节点查看数据<br />NAUTILUS 1.8 · THREE r160 · UNREAL BLOOM</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from '/dsh-nautilus/star-asset?p=vendor/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from '/dsh-nautilus/star-asset?p=vendor/addons/postprocessing/RenderPass.js';
+import { BokehPass } from '/dsh-nautilus/star-asset?p=vendor/addons/postprocessing/BokehPass.js';
+setTimeout(() => { const el = document.getElementById('loading'); if (el) el.remove(); }, 1600); // STAR_LOADING_GUARD
+import { UnrealBloomPass } from '/dsh-nautilus/star-asset?p=vendor/addons/postprocessing/UnrealBloomPass.js';
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+/**
+ * GalaxyTree.js — “神经元星系图之树 / Neural Galaxy Tree”
+ * ---------------------------------------------------------------
+ * 纯 Three.js 模块。职责：
+ *   1. 深空背景（星云球 + 星尘 Points）
+ *   2. 螺旋上升的发光树干（Points + Shader）
+ *   3. 分形根冠（LineSegments + 沿线流光 Shader）
+ *   4. 星系节点（InstancedMesh + 菲涅尔辉光 Shader）
+ *   5. 神经突触（三次贝塞尔 + GPU 光点粒子）
+ *   6. 悬浮交互（Raycaster + 玻璃拟态 DOM 浮窗）
+ *
+ * 用法：
+ *   const tree = new GalaxyTree(container, { height: 26 });
+ *   tree.setData({ nodes, edges });
+ *   // 每帧：tree.update(dt) （或用内置循环）
+ *   tree.dispose();
+ *
+ * 数据契约（见文件底部 NautilusAdapter 示例）：
+ *   nodes: [{ id, kind, label, position?, parent?, metrics? }]
+ *   edges: [{ source, target, kind, flow? }]
+ *   kind 决定颜色：semantic / episodic / rsi / group / plan / vault / skill
+ */
+
+const PALETTE = {
+  semantic: 0xffc94a,
+  episodic: 0x3fa9ff,
+  rsi: 0xff3b5c,
+  group: 0x3dffb0,
+  plan: 0x9d7bff,
+  vault: 0xff8a3d,
+  skill: 0xffe9a8,
+};
+
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+/* ------------------------------------------------------------------ */
+/* 分形树生成：返回线段与末端“插槽”                                     */
+/* ------------------------------------------------------------------ */
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 罗德里格斯旋转：把方向 d 绕轴 k 旋转 theta */
+function rotateAround(d, k, theta) {
+  const cos = Math.cos(theta);
+  const sin = Math.sin(theta);
+  const dot = d.dot(k);
+  return new THREE.Vector3()
+    .copy(d)
+    .multiplyScalar(cos)
+    .add(new THREE.Vector3().crossVectors(k, d).multiplyScalar(sin))
+    .add(k.clone().multiplyScalar(dot * (1 - cos)))
+    .normalize();
+}
+
+/**
+ * 生成分形根冠。
+ * 向上：枝叶（depth 层，每层 2~3 叉，长度 *0.72，向外的锥角）
+ * 向下：根系（depth 层，更懒散，长度 *0.66）
+ */
+function buildFractalTree({ height = 26, upDepth = 6, downDepth = 3, seed = 7, tipsTarget = 220 }) {
+  const rand = mulberry32(seed);
+  const segments = [];
+  const tips = [];
+  const trunkTop = height * 0.16;
+  const trunkBottom = -height * 0.2;
+
+  const grow = (origin, dir, length, depth, upward) => {
+    const end = origin.clone().add(dir.clone().multiplyScalar(length));
+    segments.push({ a: origin.clone(), b: end.clone(), depth, upward });
+    if (depth <= 0 || length < 0.34) {
+      tips.push(end.clone());
+      return;
+    }
+    const forks = depth > 2 ? 3 : 2;
+    for (let i = 0; i < forks; i += 1) {
+      const spread = (upward ? 0.5 : 0.62) + rand() * 0.42;
+      const axis = new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
+      const nextDir = rotateAround(dir, axis, spread * (i % 2 === 0 ? 1 : -1));
+      // 向上生长时给一点“向光性”，向下时给一点“向地性”
+      nextDir.y += upward ? 0.12 : -0.16;
+      nextDir.normalize();
+      grow(end, nextDir, length * (0.66 + rand() * 0.1), depth - 1, upward);
+    }
+  };
+
+  const top = new THREE.Vector3(0, trunkTop, 0);
+  const bottom = new THREE.Vector3(0, trunkBottom, 0);
+  const upForks = 5;
+  for (let i = 0; i < upForks; i += 1) {
+    const angle = (i / upForks) * Math.PI * 2;
+    const dir = new THREE.Vector3(Math.cos(angle) * 0.55, 1, Math.sin(angle) * 0.55).normalize();
+    grow(top, dir, height * 0.2, upDepth, true);
+  }
+  const downForks = 4;
+  for (let i = 0; i < downForks; i += 1) {
+    const angle = (i / downForks) * Math.PI * 2 + 0.4;
+    const dir = new THREE.Vector3(Math.cos(angle) * 0.5, -1, Math.sin(angle) * 0.5).normalize();
+    grow(bottom, dir, height * 0.16, downDepth, false);
+  }
+
+  // 末端太多时抽稀，太少时补到目标附近（视觉密度控制）
+  let outTips = tips;
+  if (tips.length > tipsTarget) {
+    const step = tips.length / tipsTarget;
+    outTips = [];
+    for (let i = 0; i < tipsTarget; i += 1) outTips.push(tips[Math.floor(i * step)]);
+  }
+  return { segments, tips: outTips };
+}
+
+/* ------------------------------------------------------------------ */
+/* 神经毡：保留分形分支，但去掉“树冠”轮廓：各向同性生长、互相缠绕        */
+/* ------------------------------------------------------------------ */
+function buildNeuralWeb({ radius = 14, seed = 11 } = {}) {
+  const rand = mulberry32(seed);
+  const segments = [];
+  const tips = [];
+  const somas = [];
+  const flow = new THREE.Vector3(0.9, 0.15, 0.35).normalize();
+
+  const grow = (origin, direction, length, level, kind) => {
+    let position = origin.clone();
+    let dir = direction.clone().normalize();
+    let start = position.clone();
+    const steps = kind === 'axon' ? 5 : 3;
+    for (let step = 0; step < steps; step += 1) {
+      const axis = new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
+      const turn = kind === 'axon' ? 0.04 + rand() * 0.08 : 0.16 + rand() * 0.16;
+      dir = rotateAround(dir, axis, turn);
+      if (kind === 'axon') dir.lerp(flow, 0.10).normalize();
+      position = position.clone().add(dir.clone().multiplyScalar(length / steps));
+      segments.push({ a: start.clone(), b: position.clone(), depth: level, upward: false, kind });
+      start = position.clone();
+    }
+    if (level <= 1) { tips.push(position.clone()); return; }
+    const forks = kind === 'axon' ? (level > 2 ? 2 : 1) : 2;
+    for (let index = 0; index < forks; index += 1) {
+      const axis = new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
+      const next = rotateAround(dir, axis, kind === 'axon' ? 0.25 + rand() * 0.3 : 0.4 + rand() * 0.4);
+      grow(position, next, length * (kind === 'axon' ? 0.82 : 0.72), level - 1, kind);
+    }
+  };
+
+  const count = 9;
+  for (let index = 0; index < count; index += 1) {
+    const angle = (index / count) * Math.PI * 2;
+    const soma = new THREE.Vector3(
+      Math.cos(angle) * (5 + rand() * 7),
+      Math.sin(angle * 2) * (2.5 + rand() * 3),
+      Math.sin(angle) * (4 + rand() * 5),
+    );
+    somas.push(soma.clone());
+    for (let branch = 0; branch < 4; branch += 1) {
+      const dir = new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
+      grow(soma, dir, 2.2 + rand() * 1.4, 3, 'dendrite');
+    }
+    const axonDir = flow.clone().add(new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(0.35)).normalize();
+    grow(soma, axonDir, 7 + rand() * 4, 3, 'axon');
+  }
+
+  return { segments, tips, somas };
+}
+
+/* ------------------------------------------------------------------ */
+/* 主类                                                                */
+/* ------------------------------------------------------------------ */
+class GalaxyTree {
+  constructor(container, options = {}) {
+    this.container = container;
+    this.options = {
+      height: 34,
+      autoRotate: true,
+      autoRotateSpeed: 0.035,
+      maxNodes: 900,
+      flowPerEdge: 3,
+      ...options,
+    };
+
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.FogExp2(0x03050c, 0.0014);
+
+    this.camera = new THREE.PerspectiveCamera(52, 1, 0.1, 6000);
+    this.camera.position.set(0, 9, 46);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setClearColor(0x03050c, 1);
+    container.appendChild(this.renderer.domElement);
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+
+    this.clock = new THREE.Clock();
+    this.raycaster = new THREE.Raycaster();
+    this.pointer = new THREE.Vector2(-10, -10);
+    this.hovered = -1;
+    this.nodes = [];
+    this.edges = [];
+    this.flowMesh = null;
+    this.nodeMesh = null;
+    this.edgeMesh = null;
+    this.tooltip = null;
+
+    this._initCameraOrbit();
+    this._initBackground();
+    this._initTrunk();
+    this._buildFractal();
+    this._initChunks();
+    this._initNebulaSprites();
+    this._initGalaxy();
+    this._initTooltip();
+    this._observeResize();
+    this._loop = this._loop.bind(this);
+    this._raf = requestAnimationFrame(this._loop);
+  }
+
+  /* ---------------- 相机：内置轨道（不依赖 OrbitControls） ---------------- */
+  _initCameraOrbit() {
+    const dom = this.renderer.domElement;
+    const state = { dragging: false, x: 0, y: 0, theta: 0, phi: 0.15, radius: 46 };
+    state.target = new THREE.Vector3(0, 7, 0);
+    this.orbit = state;
+
+    dom.addEventListener('pointerdown', (event) => {
+      state.dragging = true;
+      state.x = event.clientX;
+      state.y = event.clientY;
+      dom.setPointerCapture?.(event.pointerId);
+    });
+    dom.addEventListener('pointermove', (event) => {
+      this.pointer.x = (event.clientX / dom.clientWidth) * 2 - 1;
+      this.pointer.y = -(event.clientY / dom.clientHeight) * 2 + 1;
+      this.tooltip && this._placeTooltip(event);
+      if (!state.dragging) return;
+      state.theta -= (event.clientX - state.x) * 0.005;
+      state.phi = Math.max(-0.9, Math.min(1.2, state.phi + (event.clientY - state.y) * 0.004));
+      state.x = event.clientX;
+      state.y = event.clientY;
+    });
+    const end = () => {
+      state.dragging = false;
+    };
+    dom.addEventListener('pointerup', end);
+    dom.addEventListener('pointerleave', end);
+    dom.addEventListener(
+      'wheel',
+      (event) => {
+        event.preventDefault();
+        state.radius = Math.max(2.5, Math.min(2000, state.radius * Math.exp(event.deltaY * 0.0012)));
+      },
+      { passive: false },
+    );
+  }
+
+  _applyCamera() {
+    const s = this.orbit;
+    if (this.options.autoRotate && !s.dragging) s.theta += this.options.autoRotateSpeed * this._dt;
+    const target = (s.target || new THREE.Vector3(0, 7, 0)).clone();
+    target.y += this.viewPanY || 0;
+    const x = Math.sin(s.theta) * Math.cos(s.phi) * s.radius;
+    const y = Math.sin(s.phi) * s.radius + 4;
+    const z = Math.cos(s.theta) * Math.cos(s.phi) * s.radius;
+    this.camera.position.set(target.x + x, target.y + y, target.z + z);
+    this.camera.lookAt(target);
+    if (this.chunkPoints) this._rebuildChunks(Math.round(this.camera.position.x / 46), Math.round(this.camera.position.z / 46));
+  }
+
+  /* ---------------- 背景：星云球 + 星尘 ---------------- */
+  _initBackground() {
+    // 星云：一个巨大的反面球壳，用 fbm 噪声着色
+    this.nebulaUniforms = { uTime: { value: 0 } };
+    const nebula = new THREE.Mesh(
+      new THREE.SphereGeometry(320, 48, 32),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: this.nebulaUniforms,
+        vertexShader: /* glsl */ `
+          varying vec3 vDir;
+          void main() {
+            vDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          precision highp float;
+          varying vec3 vDir;
+          uniform float uTime;
+
+          float hash(vec3 p) {
+            p = fract(p * 0.3183099 + 0.1);
+            p *= 17.0;
+            return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+          }
+          float noise(vec3 p) {
+            vec3 i = floor(p);
+            vec3 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(
+              mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+              mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+              f.z
+            );
+          }
+          float fbm(vec3 p) {
+            float v = 0.0; float a = 0.5;
+            for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.02; a *= 0.5; }
+            return v;
+          }
+          void main() {
+            vec3 dir = normalize(vDir);
+            float n = fbm(dir * 3.0 + vec3(0.0, uTime * 0.006, 0.0));
+            float n2 = fbm(dir * 7.0 - vec3(uTime * 0.004));
+            vec3 deep = vec3(0.008, 0.014, 0.035);
+            vec3 blue = vec3(0.03, 0.08, 0.24);
+            vec3 violet = vec3(0.16, 0.05, 0.28);
+            vec3 col = deep + blue * smoothstep(0.45, 0.85, n) + violet * smoothstep(0.6, 0.95, n2) * 0.7;
+            col += vec3(0.02, 0.08, 0.10) * pow(max(0.0, n - 0.55), 2.0) * 2.0;
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      }),
+    );
+    this.scene.add(nebula);
+
+    // 星尘
+    const count = 2600;
+    const positions = new Float32Array(count * 3);
+    const phases = new Float32Array(count);
+    const sizes = new Float32Array(count);
+    const rand = mulberry32(99);
+    for (let i = 0; i < count; i += 1) {
+      const r = 600 + rand() * 1600;
+      const theta = rand() * Math.PI * 2;
+      const phi = Math.acos(2 * rand() - 1);
+      positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      positions[i * 3 + 1] = r * Math.cos(phi);
+      positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+      phases[i] = rand() * Math.PI * 2;
+      sizes[i] = 0.6 + rand() * 1.8;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    starGeo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    starGeo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    this.starUniforms = { uTime: { value: 0 }, uPixelRatio: { value: this.renderer.getPixelRatio() } };
+    const starMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: this.starUniforms,
+      vertexShader: /* glsl */ `
+        attribute float aPhase;
+        attribute float aSize;
+        uniform float uTime;
+        uniform float uPixelRatio;
+        varying float vAlpha;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float twinkle = 0.55 + 0.45 * sin(uTime * 1.6 + aPhase);
+          vAlpha = twinkle;
+          gl_PointSize = aSize * uPixelRatio * (160.0 / max(4.0, -mv.z));
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying float vAlpha;
+        void main() {
+          vec2 uv = gl_PointCoord - 0.5;
+          float d = length(uv);
+          float core = smoothstep(0.5, 0.0, d);
+          float halo = smoothstep(0.5, 0.15, d) * 0.35;
+          float cross = max(smoothstep(0.5, 0.0, abs(uv.x) * 9.0), smoothstep(0.5, 0.0, abs(uv.y) * 9.0)) * smoothstep(0.5, 0.05, d);
+          vec3 col = vec3(0.72, 0.86, 1.0) + cross * 0.9;
+          gl_FragColor = vec4(col, (core + halo + cross * 0.5) * vAlpha * 0.95);
+        }
+      `,
+    });
+    this.stars = new THREE.Points(starGeo, starMat);
+    this.scene.add(this.stars);
+    if (this.options.logoUrl) {
+      new THREE.TextureLoader().load(this.options.logoUrl, (texture) => {
+        const image = texture.image;
+        const canvas = document.createElement('canvas');
+        canvas.width = 200; canvas.height = 200;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0, 200, 200);
+        const data = context.getImageData(0, 0, 200, 200).data;
+        const positions = [];
+        for (let y = 0; y < 200; y += 4) for (let x = 0; x < 200; x += 4) {
+          const o = (y * 200 + x) * 4;
+          const lum = (data[o] + data[o + 1] + data[o + 2]) / 3;
+          if (data[o + 3] > 110 && lum < 110) positions.push((x - 100) * 0.34, (100 - y) * 0.34, 0);
+        }
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        const material = new THREE.PointsMaterial({ color: 0x8fa8b8, size: 0.55, transparent: true, opacity: 0.20, depthWrite: false, depthTest: false });
+        this.watermark = new THREE.Points(geometry, material);
+        this.watermark.position.set(0, 16, -42);
+        this.watermark.frustumCulled = false;
+        this.scene.add(this.watermark);
+      });
+    }
+  }
+
+  /* ---------------- 树干：螺旋上升的粒子流 ---------------- */
+  _initTrunk() {
+    const height = this.options.height;
+    const count = 1800;
+    const positions = new Float32Array(count * 3);
+    const tAttr = new Float32Array(count);
+    const angleAttr = new Float32Array(count);
+    for (let i = 0; i < count; i += 1) {
+      const t = i / count;
+      const angle = t * Math.PI * 12 + (Math.random() - 0.5) * 0.25;
+      const radius = 0.55 * (1.0 - 0.35 * t) + Math.random() * 0.18;
+      positions[i * 3] = Math.cos(angle) * radius;
+      positions[i * 3 + 1] = (t - 0.5) * height * 0.75;
+      positions[i * 3 + 2] = Math.sin(angle) * radius;
+      tAttr[i] = t;
+      angleAttr[i] = angle;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('aT', new THREE.BufferAttribute(tAttr, 1));
+    geo.setAttribute('aAngle', new THREE.BufferAttribute(angleAttr, 1));
+    this.trunkUniforms = { uTime: { value: 0 }, uPixelRatio: { value: this.renderer.getPixelRatio() } };
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: this.trunkUniforms,
+      vertexShader: /* glsl */ `
+        attribute float aT;
+        attribute float aAngle;
+        uniform float uTime;
+        uniform float uPixelRatio;
+        varying float vT;
+        varying float vPulse;
+        void main() {
+          vT = aT;
+          float pulse = smoothstep(0.0, 1.0, sin(aT * 40.0 - uTime * 3.0) * 0.5 + 0.5);
+          vPulse = pulse;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = (2.0 + pulse * 3.0) * uPixelRatio * (120.0 / max(4.0, -mv.z));
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying float vT;
+        varying float vPulse;
+        void main() {
+          vec2 uv = gl_PointCoord - 0.5;
+          float d = length(uv);
+          float glow = smoothstep(0.5, 0.0, d);
+          vec3 cyan = vec3(0.15, 0.9, 1.0);
+          vec3 violet = vec3(0.55, 0.35, 1.0);
+          vec3 col = mix(cyan, violet, vT) * (0.55 + vPulse * 0.8);
+          gl_FragColor = vec4(col, glow * (0.05 + vPulse * 0.12));
+        }
+      `,
+    });
+    this.trunk = new THREE.Points(geo, mat);
+    this.trunk.visible = false;
+    this.scene.add(this.trunk);
+
+    // 螺旋骨架线，给粒子流一个“实体感”
+    const linePoints = [];
+    for (let i = 0; i <= 240; i += 1) {
+      const t = i / 240;
+      const angle = t * Math.PI * 12;
+      const radius = 0.55 * (1.0 - 0.35 * t);
+      linePoints.push(new THREE.Vector3(Math.cos(angle) * radius, (t - 0.5) * height * 0.75, Math.sin(angle) * radius));
+    }
+    const lineGeo = new THREE.BufferGeometry().setFromPoints(linePoints);
+    this.trunkLine = new THREE.Line(
+      lineGeo,
+      new THREE.LineBasicMaterial({ color: 0x2fd8ff, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    this.trunkLine.visible = false;
+    this.scene.add(this.trunkLine);
+  }
+
+  /* ---------------- 分形根冠 ---------------- */
+  _buildFractal(depth = 5, tipsTarget = 900) {
+    const tree = buildNeuralWeb({ radius: 14, depth, tipsTarget });
+    this.fractal = tree;
+
+    const positions = [];
+    const tAttr = [];
+    const branchId = [];
+    tree.segments.forEach((seg, index) => {
+      positions.push(seg.a.x, seg.a.y, seg.a.z, seg.b.x, seg.b.y, seg.b.z);
+      tAttr.push(0, 1);
+      branchId.push(index, index);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('aT', new THREE.Float32BufferAttribute(tAttr, 1));
+    geo.setAttribute('aBranch', new THREE.Float32BufferAttribute(branchId, 1));
+
+    this.branchUniforms = { uTime: { value: 0 }, uHoverBranch: { value: -1 } };
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: this.branchUniforms,
+      vertexShader: /* glsl */ `
+        attribute float aT;
+        attribute float aBranch;
+        varying float vT;
+        varying float vBranch;
+        void main() {
+          vT = aT;
+          vBranch = aBranch;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying float vT;
+        varying float vBranch;
+        uniform float uTime;
+        uniform float uHoverBranch;
+        void main() {
+          float flow = fract(vT - uTime * 0.12 + vBranch * 0.037);
+          float spark = smoothstep(0.04, 0.0, flow) + smoothstep(1.0, 0.96, flow);
+          vec3 base = vec3(0.06, 0.30, 0.45);
+          vec3 hot = vec3(0.45, 0.95, 1.0);
+          float hover = step(abs(vBranch - uHoverBranch), 0.5);
+          vec3 col = mix(base, hot, 0.35 + spark * 0.65 + hover * 0.3);
+          float alpha = 0.04 + spark * 0.10 + hover * 0.08;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    this.branchMesh = new THREE.LineSegments(geo, mat);
+    this.branchMesh.visible = false;
+    // 中间发光线：屏幕空间扩展的 ribbon，可粗可细；外层再包粒子
+    const ribbonPositions = [];
+    const ribbonOthers = [];
+    const ribbonSides = [];
+    const ribbonWidths = [];
+    const ribbonColors = [];
+    const ribbonTs = [];
+    const ribbonIndex = [];
+    const ribbonRand = mulberry32(909);
+    for (const segment of tree.segments) {
+      let color = [0.02, 0.55, 0.70];
+      const roll = ribbonRand();
+      if (roll > 0.92) color = [0.95, 0.55, 0.18];
+      else if (roll > 0.85) color = [0.62, 0.20, 0.85];
+      else if (roll > 0.78) color = [0.90, 0.25, 0.55];
+      else if (roll > 0.68) color = [0.10, 0.80, 0.55];
+      else if (roll > 0.56) color = [0.18, 0.75, 0.95];
+      const width = (segment.kind === "axon" ? 0.030 : 0.016) + segment.depth * 0.012;
+      const verts = [
+        [segment.a, segment.b, 0, -1, 1.0],
+        [segment.b, segment.a, 1, -1, 0.78],
+        [segment.b, segment.a, 1, 1, 0.78],
+        [segment.a, segment.b, 0, 1, 1.0],
+      ];
+      const base = ribbonPositions.length / 3;
+      ribbonIndex.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      for (const [p, q, ts, side, taper] of verts) {
+        ribbonPositions.push(p.x, p.y, p.z);
+        ribbonOthers.push(q.x, q.y, q.z);
+        ribbonSides.push(side);
+        ribbonWidths.push(width * taper);
+        ribbonColors.push(color[0], color[1], color[2]);
+        ribbonTs.push(ts);
+      }
+    }
+    const ribbonGeo = new THREE.BufferGeometry();
+    ribbonGeo.setAttribute('position', new THREE.Float32BufferAttribute(ribbonPositions, 3));
+    ribbonGeo.setAttribute('aOther', new THREE.Float32BufferAttribute(ribbonOthers, 3));
+    ribbonGeo.setAttribute('aSide', new THREE.Float32BufferAttribute(ribbonSides, 1));
+    ribbonGeo.setAttribute('aWidth', new THREE.Float32BufferAttribute(ribbonWidths, 1));
+    ribbonGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(ribbonColors, 3));
+    ribbonGeo.setAttribute('aT', new THREE.Float32BufferAttribute(ribbonTs, 1));
+    ribbonGeo.setIndex(ribbonIndex);
+    this.ribbonUniforms = { uTime: { value: 0 } };
+    const ribbonMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: this.ribbonUniforms,
+      vertexShader: 'attribute vec3 aOther; attribute float aSide; attribute float aWidth; attribute vec3 aColor; attribute float aT; varying float vSide; varying vec3 vColor; varying float vT; void main(){ vSide=aSide; vColor=aColor; vT=aT; vec3 va=(modelViewMatrix*vec4(position,1.0)).xyz; vec3 vb=(modelViewMatrix*vec4(aOther,1.0)).xyz; vec3 dir=normalize(vb-va+vec3(0.00001)); vec3 side=normalize(cross(dir, vec3(0.0,0.0,1.0))); vec3 p=va+side*aSide*aWidth; gl_Position=projectionMatrix*vec4(p,1.0); }',
+      fragmentShader: 'varying float vSide; varying vec3 vColor; varying float vT; uniform float uTime; void main(){ float edge=1.0-abs(vSide); float glow=pow(edge,1.1); float flow=0.72+0.28*sin(vT*14.0-uTime*3.0); gl_FragColor=vec4(vColor*flow, glow*0.42*flow); }',
+    });
+    this.ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
+    this.ribbonMesh.frustumCulled = false;
+    this.scene.add(this.ribbonMesh);
+    this.ribbonClones = [];
+    for (let copy = 1; copy <= 1; copy += 1) {
+      const clone = new THREE.Mesh(ribbonGeo, ribbonMat);
+      clone.rotation.y = copy * 0.16;
+      clone.scale.setScalar(1 + copy * 0.015);
+      clone.frustumCulled = false;
+      this.scene.add(clone);
+      this.ribbonClones.push(clone);
+    }
+    const forkPoints = [];
+    for (const segment of tree.segments) {
+      if (segment.depth > 0) forkPoints.push(segment.b);
+      if (forkPoints.length >= 600) break;
+    }
+    const synapseGeo = new THREE.IcosahedronGeometry(0.05, 1);
+    const synapseMat = new THREE.MeshBasicMaterial({ color: 0x8feaff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.synapses = new THREE.InstancedMesh(synapseGeo, synapseMat, forkPoints.length);
+    const dummy = new THREE.Object3D();
+    forkPoints.forEach((point, index) => {
+      dummy.position.set(point.x, point.y, point.z);
+      dummy.scale.setScalar(0.7 + (index % 5) * 0.12);
+      dummy.updateMatrix();
+      this.synapses.setMatrixAt(index, dummy.matrix);
+    });
+    this.synapses.frustumCulled = false;
+    this.scene.add(this.synapses);
+    // 轴突上的膨体（varicosities）：神经纤维不是光滑管，而是串珠状
+    const boutonPoints = [];
+    for (const segment of tree.segments) {
+      if (segment.depth > 3) continue;
+      if (ribbonRand() < 0.42) boutonPoints.push(segment.b);
+      if (boutonPoints.length >= 900) break;
+    }
+    const boutonGeo = new THREE.IcosahedronGeometry(0.045, 1);
+    const boutonMat = new THREE.MeshBasicMaterial({ color: 0xaef4ff, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.boutons = new THREE.InstancedMesh(boutonGeo, boutonMat, boutonPoints.length);
+    const boutonDummy = new THREE.Object3D();
+    boutonPoints.forEach((point, index) => {
+      boutonDummy.position.set(point.x, point.y, point.z);
+      boutonDummy.scale.setScalar(0.6 + (index % 4) * 0.18);
+      boutonDummy.updateMatrix();
+      this.boutons.setMatrixAt(index, boutonDummy.matrix);
+    });
+    this.boutons.frustumCulled = false;
+    this.scene.add(this.boutons);
+    // 胞体 soma
+    const somaGeo = new THREE.IcosahedronGeometry(0.32, 2);
+    const somaMat = new THREE.MeshBasicMaterial({ color: 0xdffbff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.somaMesh = new THREE.InstancedMesh(somaGeo, somaMat, tree.somas.length);
+    const somaDummy = new THREE.Object3D();
+    tree.somas.forEach((point, index) => {
+      somaDummy.position.set(point.x, point.y, point.z);
+      somaDummy.scale.setScalar(0.9 + (index % 3) * 0.25);
+      somaDummy.updateMatrix();
+      this.somaMesh.setMatrixAt(index, somaDummy.matrix);
+    });
+    this.somaMesh.frustumCulled = false;
+    this.scene.add(this.somaMesh);
+    // 髓鞘节段：轴突上的串珠
+    const beadPoints = [];
+    for (const segment of tree.segments) {
+      if (segment.kind !== 'axon') continue;
+      beadPoints.push(segment.a.clone().lerp(segment.b, 0.5));
+      if (beadPoints.length >= 700) break;
+    }
+    const beadGeo = new THREE.IcosahedronGeometry(0.055, 1);
+    const beadMat = new THREE.MeshBasicMaterial({ color: 0x7fd8ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.beadMesh = new THREE.InstancedMesh(beadGeo, beadMat, beadPoints.length);
+    const beadDummy = new THREE.Object3D();
+    beadPoints.forEach((point, index) => {
+      beadDummy.position.set(point.x, point.y, point.z);
+      beadDummy.scale.setScalar(0.8 + (index % 3) * 0.2);
+      beadDummy.updateMatrix();
+      this.beadMesh.setMatrixAt(index, beadDummy.matrix);
+    });
+    this.beadMesh.frustumCulled = false;
+    this.scene.add(this.beadMesh);
+    this.branchMesh.material.transparent = true;
+    this.scene.add(this.branchMesh);
+    // 枝条本身改成一串串星点
+    const starPositions = [];
+    const starColors = [];
+    const starSizes = [];
+    const randStar = mulberry32(4242);
+    const filamentPalette = [
+      [0.02, 0.52, 0.66],
+      [0.02, 0.62, 0.78],
+      [0.30, 0.12, 0.52],
+      [0.55, 0.22, 0.40],
+      [0.60, 0.34, 0.12],
+    ];
+    for (const segment of tree.segments) {
+      const dx = segment.b.x - segment.a.x;
+      const dy = segment.b.y - segment.a.y;
+      const dz = segment.b.z - segment.a.z;
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      const uz = dz / len;
+      const px = -uy;
+      const py = ux;
+      const pz = 0.35 * uz;
+      for (let strand = 0; strand < 5; strand += 1) {
+        const color = filamentPalette[strand % filamentPalette.length];
+        const bulge = (randStar() - 0.5) * 0.45;
+        const drift = (randStar() - 0.5) * 0.35;
+        const steps = 15;
+        for (let step = 0; step <= steps; step += 1) {
+          const ratio = step / steps;
+          const bow = Math.sin(ratio * Math.PI) * bulge;
+          const side = (strand - 2) * 0.022 + Math.sin(ratio * 6.283 + strand) * 0.008;
+          const x = segment.a.x + dx * ratio + px * (bow + side) + (randStar() - 0.5) * 0.02;
+          const y = segment.a.y + dy * ratio + py * (bow + side) + (randStar() - 0.5) * 0.02;
+          const z = segment.a.z + dz * ratio + pz * (bow + side) + drift * Math.sin(ratio * Math.PI) + (randStar() - 0.5) * 0.02;
+          starPositions.push(x, y, z);
+          starColors.push(color[0] * (0.7 + ratio * 0.5), color[1] * (0.7 + ratio * 0.5), color[2] * (0.7 + ratio * 0.5));
+          starSizes.push(0.018 + segment.depth * 0.012 + randStar() * 0.04);
+        }
+      }
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+    starGeo.setAttribute('aColor', new THREE.Float32BufferAttribute(starColors, 3));
+    starGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(starSizes, 1));
+    this.branchUniforms2 = { uTime: { value: 0 } };
+    const starMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: this.branchUniforms2,
+      vertexShader: 'attribute vec3 aColor; attribute float aSize; uniform float uTime; varying vec3 vColor; varying float vTwinkle; void main(){ vColor=aColor; vTwinkle=0.55+0.45*sin(uTime*2.0+aSize*13.0); vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize*(2.2+vTwinkle*1.6)*(80.0/max(2.0,-mv.z)); gl_Position=projectionMatrix*mv; }',
+      fragmentShader: 'varying vec3 vColor; varying float vTwinkle; void main(){ vec2 uv=gl_PointCoord-0.5; float d=length(uv); float glow=smoothstep(0.5,0.0,d); gl_FragColor=vec4(vColor, glow*0.42*(0.35+0.65*vTwinkle)); }',
+    });
+    this.branchStars = new THREE.Points(starGeo, starMat);
+    this.branchStars.frustumCulled = false;
+    this.scene.add(this.branchStars);
+    this.branchStarClones = [];
+    for (let copy = 1; copy <= 2; copy += 1) {
+      const clone = new THREE.Points(starGeo, starMat);
+      clone.rotation.y = copy * 0.33;
+      clone.scale.setScalar(1 + copy * 0.015);
+      clone.frustumCulled = false;
+      this.scene.add(clone);
+      this.branchStarClones.push(clone);
+    }
+    const haloMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: this.branchUniforms2,
+      vertexShader: 'attribute vec3 aColor; attribute float aSize; uniform float uTime; varying vec3 vColor; void main(){ vColor=aColor; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize*11.0*(170.0/max(4.0,-mv.z)); gl_Position=projectionMatrix*mv; }',
+      fragmentShader: 'varying vec3 vColor; void main(){ vec2 uv=gl_PointCoord-0.5; float d=length(uv); float glow=smoothstep(0.5,0.0,d); gl_FragColor=vec4(vColor, glow*0.05); }',
+    });
+    this.branchHalo = new THREE.Points(starGeo, haloMat);
+    this.branchHalo.frustumCulled = false;
+    this.scene.add(this.branchHalo);
+  }
+
+  /* ---------------- 数据：节点与突触 ---------------- */
+  setData({ nodes = [], edges = [] } = {}) {
+    this._clearData();
+    this.nodes = nodes.slice(0, this.options.maxNodes);
+    this.edges = edges.filter((edge) => {
+      const hasSource = this.nodes.some((node) => node.id === edge.source);
+      const hasTarget = this.nodes.some((node) => node.id === edge.target);
+      return hasSource && hasTarget;
+    });
+
+    const sessions = this.nodes.filter((node) => node.kind === "session").length;
+    const memories = this.nodes.filter((node) => ["semantic", "episodic", "skill"].includes(node.kind)).length;
+    const depth = Math.max(3, Math.min(7, 3 + Math.floor((sessions + memories / 40) / 2)));
+    const tipsTarget = Math.min(900, Math.max(160, 120 + sessions * 60 + memories * 3));
+    this._ensureFractal(depth, tipsTarget);
+    this._layoutNodes();
+    this._buildNodes();
+    this._buildEdges();
+    this._buildFlow();
+  }
+
+  _layoutNodes() {
+    const tips = this.fractal.tips;
+    const somas = this.fractal.somas || [];
+    const rand = mulberry32(1234);
+    let tipCursor = 0;
+    this.nodes.forEach((node, index) => {
+      if (Array.isArray(node.position)) {
+        node.position = new THREE.Vector3(node.position[0], node.position[1], node.position[2]);
+        return;
+      }
+      if (node.kind === 'session' && somas.length > 0) {
+        const soma = somas[index % somas.length];
+        node.position = soma.clone().add(new THREE.Vector3((rand() - 0.5) * 0.4, (rand() - 0.5) * 0.4, (rand() - 0.5) * 0.4));
+        return;
+      }
+      const tip = tips[tipCursor % Math.max(1, tips.length)];
+      tipCursor += 1;
+      node.position = new THREE.Vector3(tip.x * 0.86 + (rand() - 0.5) * 0.5, tip.y * 0.86 + (rand() - 0.5) * 0.5, tip.z * 0.86 + (rand() - 0.5) * 0.5);
+    });
+  }
+
+  _buildNodes() {
+    const count = this.nodes.length;
+    if (count === 0) return;
+    const geometry = new THREE.IcosahedronGeometry(0.34, 2);
+    const material = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, uHover: { value: -1 }, uPixelRatio: { value: this.renderer.getPixelRatio() } },
+      vertexShader: /* glsl */ `
+        attribute vec3 aColor;
+        attribute float aPhase;
+        attribute float aIndex;
+        uniform float uTime;
+        uniform float uHover;
+        varying vec3 vColor;
+        varying float vFresnel;
+        varying float vHover;
+        void main() {
+          vColor = aColor;
+          float hover = step(abs(aIndex - uHover), 0.5);
+          vHover = hover;
+          float pulse = 1.0 + 0.06 * sin(uTime * 2.2 + aPhase) + hover * 0.55;
+          vec3 p = position * pulse;
+          vec4 world = instanceMatrix * vec4(p, 1.0);
+          vec4 mv = modelViewMatrix * world;
+          vec3 normalW = normalize(mat3(instanceMatrix) * normal);
+          vec3 viewDir = normalize(-mv.xyz);
+          vFresnel = pow(1.0 - abs(dot(normalW, viewDir)), 2.2);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vColor;
+        varying float vFresnel;
+        varying float vHover;
+        uniform float uTime;
+        uniform float uHover;
+        void main() {
+          vec3 core = vColor * (0.30 + vFresnel * 1.0);
+          core += vec3(1.0) * pow(vFresnel, 3.0) * 0.30;
+          core += vColor * vHover * 0.6;
+          gl_FragColor = vec4(core, 0.85);
+        }
+      `,
+    });
+    this.nodeMaterial = material;
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const colors = new Float32Array(count * 3);
+    const phases = new Float32Array(count);
+    const indices = new Float32Array(count);
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+    const rand = mulberry32(77);
+
+    this.nodes.forEach((node, index) => {
+      const scale = node.kind === 'session' ? 1.15 : (node.size || 1.0) * 0.62;
+      dummy.position.copy(node.position);
+      dummy.scale.setScalar(scale);
+      dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+      color.setHex(PALETTE[node.kind] || 0x9fe8ff);
+      color.toArray(colors, index * 3);
+      phases[index] = rand() * Math.PI * 2;
+      indices[index] = index;
+      node.index = index;
+      node.scale = scale;
+    });
+
+    geometry.setAttribute('aColor', new THREE.InstancedBufferAttribute(colors, 3));
+    geometry.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
+    geometry.setAttribute('aIndex', new THREE.InstancedBufferAttribute(indices, 1));
+    mesh.frustumCulled = false;
+    this.nodeMesh = mesh;
+    this.scene.add(mesh);
+    const haloPositions = new Float32Array(count * 3);
+    const haloGeo = new THREE.BufferGeometry();
+    this.nodes.forEach((node, index) => {
+      haloPositions[index * 3] = node.position.x; haloPositions[index * 3 + 1] = node.position.y; haloPositions[index * 3 + 2] = node.position.z;
+    });
+    haloGeo.setAttribute('position', new THREE.BufferAttribute(haloPositions, 3));
+    this.haloMaterial = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, uMap: { value: this._makeGlowTexture('rgba(255,255,255,1)', 'rgba(120,220,255,0.5)') } },
+      vertexShader: 'uniform float uTime; uniform float uPixelRatio; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = 2.4 * (140.0 / max(4.0, -mv.z)); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform sampler2D uMap; uniform float uTime; void main(){ vec4 tex = texture2D(uMap, gl_PointCoord); gl_FragColor = vec4(vec3(0.45,0.80,0.95), tex.a * 0.04); }',
+    });
+    this.nodeHalo = new THREE.Points(haloGeo, this.haloMaterial);
+    this.nodeHalo.frustumCulled = false;
+    this.scene.add(this.nodeHalo);
+  }
+
+  _buildEdges() {
+    if (this.edges.length === 0) return;
+    const positions = [];
+    const tAttr = [];
+    const colors = [];
+    const color = new THREE.Color();
+    this.edgeCurves = [];
+
+    for (const edge of this.edges) {
+      const source = this.nodes.find((node) => node.id === edge.source);
+      const target = this.nodes.find((node) => node.id === edge.target);
+      if (!source || !target) continue;
+      const p0 = source.position;
+      const p3 = target.position;
+      const mid = p0.clone().add(p3).multiplyScalar(0.5);
+      const outward = new THREE.Vector3(mid.x, mid.y, mid.z);
+      if (outward.lengthSq() < 0.001) outward.set(0, 1, 0);
+      outward.normalize().multiplyScalar(2.2 + p0.distanceTo(p3) * 0.18);
+      const p1 = p0.clone().lerp(p3, 0.33).add(outward);
+      const p2 = p0.clone().lerp(p3, 0.66).add(outward);
+      const curve = new THREE.CubicBezierCurve3(p0, p1, p2, p3);
+      this.edgeCurves.push({ edge, curve, source, target });
+      color.setHex(PALETTE[edge.kind] || 0x6fd7ff);
+      const steps = 26;
+      for (let i = 0; i <= steps; i += 1) {
+        const point = curve.getPoint(i / steps);
+        positions.push(point.x, point.y, point.z);
+        tAttr.push(i / steps);
+        colors.push(color.r, color.g, color.b);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('aT', new THREE.Float32BufferAttribute(tAttr, 1));
+    geo.setAttribute('aColor', new THREE.Float32BufferAttribute(colors, 3));
+    this.edgeUniforms = { uTime: { value: 0 } };
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: this.edgeUniforms,
+      vertexShader: /* glsl */ `
+        attribute float aT;
+        attribute vec3 aColor;
+        varying float vT;
+        varying vec3 vColor;
+        void main() {
+          vT = aT;
+          vColor = aColor;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying float vT;
+        varying vec3 vColor;
+        uniform float uTime;
+        void main() {
+          float band = fract(vT * 1.5 - uTime * 0.18);
+          float wave = smoothstep(0.10, 0.0, abs(band - 0.5));
+          gl_FragColor = vec4(vColor, 0.07 + wave * 0.62);
+        }
+      `,
+    });
+    this.edgeMesh = new THREE.Line(geo, mat);
+    this.edgeMesh.frustumCulled = false;
+    this.scene.add(this.edgeMesh);
+  }
+
+  /* ---------------- 光点流转：GPU 贝塞尔粒子 ---------------- */
+  _buildFlow() {
+    if (!this.edgeCurves || this.edgeCurves.length === 0) return;
+    const perEdge = this.options.flowPerEdge;
+    const total = this.edgeCurves.length * perEdge;
+    const p0 = new Float32Array(total * 3);
+    const p1 = new Float32Array(total * 3);
+    const p2 = new Float32Array(total * 3);
+    const p3 = new Float32Array(total * 3);
+    const t0 = new Float32Array(total);
+    const trail = new Float32Array(total);
+    const speed = new Float32Array(total);
+    const colors = new Float32Array(total * 3);
+    const color = new THREE.Color();
+    let cursor = 0;
+    const rand = mulberry32(31);
+
+    this.edgeCurves.forEach(({ edge, curve }) => {
+      color.setHex(PALETTE[edge.kind] || 0x8fe8ff);
+      for (let i = 0; i < perEdge; i += 1) {
+        const v0 = curve.v0;
+        const v1 = curve.v1;
+        const v2 = curve.v2;
+        const v3 = curve.v3;
+        [v0, v1, v2, v3].forEach((v, k) => {
+          const target = k === 0 ? p0 : k === 1 ? p1 : k === 2 ? p2 : p3;
+          target[cursor * 3] = v.x;
+          target[cursor * 3 + 1] = v.y;
+          target[cursor * 3 + 2] = v.z;
+        });
+        t0[cursor] = rand();
+        trail[cursor] = i;
+        speed[cursor] = 0.25 + rand() * 0.35;
+        color.toArray(colors, cursor * 3);
+        cursor += 1;
+      }
+    });
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('p0', new THREE.BufferAttribute(p0, 3));
+    geo.setAttribute('p1', new THREE.BufferAttribute(p1, 3));
+    geo.setAttribute('p2', new THREE.BufferAttribute(p2, 3));
+    geo.setAttribute('p3', new THREE.BufferAttribute(p3, 3));
+    geo.setAttribute('aT0', new THREE.BufferAttribute(t0, 1));
+    geo.setAttribute('aTrail', new THREE.BufferAttribute(trail, 1));
+    geo.setAttribute('aSpeed', new THREE.BufferAttribute(speed, 1));
+    geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(total * 3), 3));
+
+    this.flowUniforms = { uTime: { value: 0 }, uPixelRatio: { value: this.renderer.getPixelRatio() } };
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: this.flowUniforms,
+      vertexShader: /* glsl */ `
+        attribute vec3 p0;
+        attribute vec3 p1;
+        attribute vec3 p2;
+        attribute vec3 p3;
+        attribute float aT0;
+        attribute float aSpeed;
+        attribute float aTrail;
+        attribute vec3 aColor;
+        uniform float uTime;
+        uniform float uPixelRatio;
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          float t = fract(aT0 + uTime * aSpeed - aTrail * 0.024);
+          float u = 1.0 - t;
+          vec3 pos = u*u*u*p0 + 3.0*u*u*t*p1 + 3.0*u*t*t*p2 + t*t*t*p3;
+          vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+          vColor = aColor;
+          vAlpha = smoothstep(0.0, 0.15, t) * smoothstep(1.0, 0.85, t) * (1.0 - aTrail * 0.30);
+          gl_PointSize = (7.0 + 3.0 * sin(uTime * 6.0 + aT0 * 20.0) - aTrail * 1.4) * uPixelRatio * (90.0 / max(4.0, -mv.z));
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          vec2 uv = gl_PointCoord - 0.5;
+          float d = length(uv);
+          float core = smoothstep(0.5, 0.0, d);
+          gl_FragColor = vec4(vColor * 1.4, core * vAlpha * 0.35);
+        }
+      `,
+    });
+    this.flowMesh = new THREE.Points(geo, mat);
+    this.flowMesh.frustumCulled = false;
+    this.scene.add(this.flowMesh);
+  }
+
+  /* ---------------- 悬浮：Raycaster + 玻璃浮窗 ---------------- */
+  _ensureFractal(depth, tipsTarget) {
+    if (this._fractalDepth === depth && this._fractalTips === tipsTarget) return;
+    this._fractalDepth = depth;
+    this._fractalTips = tipsTarget;
+    if (this.branchMesh) {
+      this.scene.remove(this.branchMesh);
+      this.branchMesh.geometry.dispose();
+      this.branchMesh.material.dispose();
+      this.branchMesh = null;
+    }
+    this._buildFractal(depth, tipsTarget);
+  }
+
+  _makeGlowTexture(inner, mid) {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, inner); g.addColorStop(0.28, mid); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(canvas); tex.needsUpdate = true; return tex;
+  }
+
+  _initNebulaSprites() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    const rand = mulberry32(2024);
+    for (let i = 0; i < 240; i += 1) {
+      const x = 40 + rand() * 176; const y = 40 + rand() * 176; const r = 5 + rand() * 40;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(255,255,255,0.08)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    const cloud = new THREE.CanvasTexture(canvas); cloud.needsUpdate = true;
+    this.nebulaGroup = new THREE.Group();
+    const colors = [0x2f6fd0, 0x9a3fbf, 0xd06a2f, 0x2fb8b0, 0x6f4fd0];
+    for (let i = 0; i < 30; i += 1) {
+      const material = new THREE.SpriteMaterial({ map: cloud, color: colors[i % colors.length], transparent: true, opacity: 0.10 + rand() * 0.14, blending: THREE.AdditiveBlending, depthWrite: false });
+      const sprite = new THREE.Sprite(material);
+      const radius = 320 + rand() * 660; const theta = rand() * Math.PI * 2; const phi = (rand() - 0.5) * 1.4;
+      sprite.position.set(Math.cos(theta) * Math.cos(phi) * radius, Math.sin(phi) * radius, Math.sin(theta) * Math.cos(phi) * radius);
+      const scale = 220 + rand() * 520; sprite.scale.set(scale, scale, 1);
+      this.nebulaGroup.add(sprite);
+    }
+    this.scene.add(this.nebulaGroup);
+  }
+
+  _initGalaxy() {
+    const count = 6000;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const rand = mulberry32(606);
+    const color = new THREE.Color();
+    for (let i = 0; i < count; i += 1) {
+      const t = i / count;
+      const radius = 80 + Math.pow(t, 0.72) * 620;
+      const arm = i % 3;
+      const angle = (arm * Math.PI * 2) / 3 + radius * 0.16 + (rand() - 0.5) * 0.5;
+      const spread = 1.6 + radius * 0.03;
+      positions[i * 3] = Math.cos(angle) * radius + (rand() - 0.5) * spread * 4;
+      positions[i * 3 + 1] = -210 + (rand() - 0.5) * (3.5 + radius * 0.03);
+      positions[i * 3 + 2] = Math.sin(angle) * radius + (rand() - 0.5) * spread * 4;
+      const mixed = rand();
+      if (mixed > 0.92) color.setHex(0xffc98a); else if (mixed > 0.72) color.setHex(0x7fd8ff); else color.setHex(0x9fb8ff);
+      color.toArray(colors, i * 3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const material = new THREE.PointsMaterial({ size: 0.9, map: this._makeGlowTexture('rgba(255,255,255,1)', 'rgba(140,200,255,0.45)'), transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true, sizeAttenuation: true });
+    this.galaxy = new THREE.Points(geometry, material);
+    this.scene.add(this.galaxy);
+  }
+
+  /* 地图分块：参考 Minecraft 的 chunk，相机走到哪，周围区块才生成 */
+  _initChunks() {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+    const material = new THREE.PointsMaterial({ color: 0x2f6f8f, size: 0.45, map: this._makeGlowTexture('rgba(255,255,255,1)', 'rgba(120,200,255,0.4)'), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.chunkPoints = new THREE.Points(geometry, material);
+    this.chunkPoints.frustumCulled = false;
+    this.scene.add(this.chunkPoints);
+    this._chunkKey = '';
+  }
+
+  _rebuildChunks(cx, cz) {
+    const key = cx + ':' + cz;
+    if (key === this._chunkKey) return;
+    this._chunkKey = key;
+    const SIZE = 460;
+    const RADIUS = 2;
+    const positions = [];
+    for (let dx = -RADIUS; dx <= RADIUS; dx += 1) {
+      for (let dz = -RADIUS; dz <= RADIUS; dz += 1) {
+        const seed = (((cx + dx) * 73856093) ^ ((cz + dz) * 19349663)) >>> 0;
+        const rand = mulberry32(seed);
+        const count = 20 + Math.floor(rand() * 26);
+        for (let i = 0; i < count; i += 1) {
+          const x = (cx + dx) * SIZE + rand() * SIZE;
+          const z = (cz + dz) * SIZE + rand() * SIZE;
+          const y = -140 + rand() * 360;
+          if (Math.hypot(x, z) < 14 && y > -12) continue;
+          positions.push(x, y, z);
+        }
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    this.chunkPoints.geometry.dispose();
+    this.chunkPoints.geometry = geometry;
+  }
+
+  _initTooltip() {
+    const tip = document.createElement('div');
+    tip.style.cssText = [
+      'position:fixed',
+      'pointer-events:none',
+      'z-index:9999',
+      'min-width:180px',
+      'max-width:280px',
+      'padding:10px 12px',
+      'border-radius:14px',
+      'background:rgba(10,18,32,0.55)',
+      'backdrop-filter:blur(18px) saturate(160%)',
+      '-webkit-backdrop-filter:blur(18px) saturate(160%)',
+      'border:1px solid rgba(120,230,255,0.28)',
+      'box-shadow:0 12px 40px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.08)',
+      'color:#e6fbff',
+      'font:12px/1.5 system-ui,-apple-system,Segoe UI,sans-serif',
+      'opacity:0',
+      'transform:translate3d(0,0,0) scale(0.96)',
+      'transition:opacity .16s ease, transform .16s ease',
+      'display:none',
+    ].join(';');
+    document.body.appendChild(tip);
+    this.tooltip = tip;
+  }
+
+  _placeTooltip(event) {
+    if (!this.tooltip || this.tooltip.style.display === 'none') return;
+    const pad = 16;
+    const x = Math.min(event.clientX + pad, window.innerWidth - 300);
+    const y = Math.min(event.clientY + pad, window.innerHeight - 160);
+    this.tooltip.style.left = x + 'px';
+    this.tooltip.style.top = y + 'px';
+  }
+
+  _showTooltip(node, event) {
+    const tip = this.tooltip;
+    if (!tip) return;
+    const metrics = node.metrics || {};
+    const rows = Object.entries(metrics)
+      .slice(0, 6)
+      .map(([key, value]) => `<div style="display:flex;justify-content:space-between;gap:12px;color:#9fd8e8"><span>${key}</span><b style="color:#eaffff">${value}</b></div>`)
+      .join('');
+    tip.innerHTML = `
+      <div style="font-weight:650;font-size:13px;letter-spacing:.02em;color:#fff">${node.label || node.id}</div>
+      <div style="margin-top:2px;font-size:10px;color:#79b8cc;text-transform:uppercase;letter-spacing:.08em">${node.kind || 'node'}</div>
+      <div style="margin-top:8px;border-top:1px solid rgba(120,230,255,.16);padding-top:8px">${rows || '<span style="color:#79b8cc">no metrics</span>'}</div>
+    `;
+    tip.style.display = 'block';
+    requestAnimationFrame(() => {
+      tip.style.opacity = '1';
+      tip.style.transform = 'translate3d(0,0,0) scale(1)';
+    });
+    this._placeTooltip(event);
+  }
+
+  _hideTooltip() {
+    if (!this.tooltip) return;
+    this.tooltip.style.opacity = '0';
+    this.tooltip.style.transform = 'translate3d(0,0,0) scale(0.96)';
+    setTimeout(() => {
+      if (this.tooltip && this.tooltip.style.opacity === '0') this.tooltip.style.display = 'none';
+    }, 180);
+  }
+
+  _pickNode() {
+    if (!this.nodeMesh) return null;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const hits = this.raycaster.intersectObject(this.nodeMesh, false);
+    if (hits.length === 0) return null;
+    return hits[0].instanceId ?? null;
+  }
+
+  /* ---------------- 渲染循环 ---------------- */
+  _loop() {
+    this._raf = requestAnimationFrame(this._loop);
+    this._dt = Math.min(0.05, this.clock.getDelta());
+    const time = this.clock.elapsedTime;
+
+    this._applyCamera();
+
+    this.nebulaUniforms.uTime.value = time;
+    this.starUniforms.uTime.value = time;
+    this.trunkUniforms.uTime.value = time;
+    this.branchUniforms.uTime.value = time;
+    if (this.branchUniforms2) this.branchUniforms2.uTime.value = time;
+    if (this.ribbonUniforms) this.ribbonUniforms.uTime.value = time;
+    if (this.edgeUniforms) this.edgeUniforms.uTime.value = time;
+    if (this.flowUniforms) this.flowUniforms.uTime.value = time;
+    if (this.nodeMaterial) this.nodeMaterial.uniforms.uTime.value = time;
+    if (this.galaxy) this.galaxy.rotation.y = time * 0.01;
+    if (this.nebulaGroup) this.nebulaGroup.rotation.y = time * 0.004;
+
+    const picked = this._pickNode();
+    const pointerInside = Math.abs(this.pointer.x) <= 1.001 && Math.abs(this.pointer.y) <= 1.001;
+    if (picked !== null && pointerInside) {
+      if (picked !== this.hovered) {
+        this.hovered = picked;
+        if (this.nodeMaterial) this.nodeMaterial.uniforms.uHover.value = picked;
+        const node = this.nodes.find((item) => item.index === picked);
+        if (node) {
+          this.tooltip && this._showTooltip(node, this._lastPointerEvent || { clientX: 0, clientY: 0 });
+          this.branchUniforms.uHoverBranch.value = node.branch ?? -1;
+        }
+      }
+    } else if (this.hovered !== -1) {
+      this.hovered = -1;
+      if (this.nodeMaterial) this.nodeMaterial.uniforms.uHover.value = -1;
+      this.branchUniforms.uHoverBranch.value = -1;
+      this._hideTooltip();
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /* ---------------- 尺寸 ---------------- */
+  _observeResize() {
+    const onResize = () => {
+      const width = this.container.clientWidth || 1;
+      const height = this.container.clientHeight || 1;
+      this.camera.aspect = width / height;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(width, height, false);
+      const ratio = this.renderer.getPixelRatio();
+      if (this.starUniforms) this.starUniforms.uPixelRatio.value = ratio;
+      if (this.trunkUniforms) this.trunkUniforms.uPixelRatio.value = ratio;
+      if (this.flowUniforms) this.flowUniforms.uPixelRatio.value = ratio;
+    };
+    this._resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(onResize) : null;
+    if (this._resizeObserver) this._resizeObserver.observe(this.container);
+    window.addEventListener('resize', onResize);
+    this._onResize = onResize;
+    onResize();
+  }
+
+  /* ---------------- 清理 ---------------- */
+  _clearData() {
+    for (const key of ['nodeMesh', 'edgeMesh', 'flowMesh', 'nodeHalo', 'branchStars', 'ribbonMesh', 'synapses', 'boutons', 'somaMesh', 'beadMesh']) {
+      const mesh = this[key];
+      if (!mesh) continue;
+      this.scene.remove(mesh);
+      mesh.geometry?.dispose?.();
+      mesh.material?.dispose?.();
+      this[key] = null;
+    }
+    this.edgeCurves = [];
+  }
+
+  focusPoint(position, distance) {
+    if (!this.orbit) return;
+    this.orbit.target = position.clone();
+    this.orbit.radius = distance || 4;
+    this.orbit.theta = Math.atan2(position.x, position.z) + 0.6;
+    this.orbit.phi = 0.12;
+  }
+
+  focusNode(id, distance) {
+    const node = (this.nodes || []).find((item) => item.id === id);
+    if (node && node.position) this.focusPoint(node.position, distance || 4);
+  }
+
+  update(dt) {
+    // 可选：外部驱动时手动推进
+    if (typeof dt === 'number') this._dt = dt;
+  }
+
+  dispose() {
+    cancelAnimationFrame(this._raf);
+    if (this._resizeObserver) this._resizeObserver.disconnect();
+    if (this._onResize) window.removeEventListener('resize', this._onResize);
+    this._clearData();
+    for (const key of ['trunk', 'trunkLine', 'stars', 'branchMesh']) {
+      const mesh = this[key];
+      if (!mesh) continue;
+      this.scene.remove(mesh);
+      mesh.geometry?.dispose?.();
+      mesh.material?.dispose?.();
+    }
+    if (this.tooltip && this.tooltip.parentNode) this.tooltip.parentNode.removeChild(this.tooltip);
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentNode) this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+  }
+}
+
+/*  假数据：11 个节点，覆盖 semantic / episodic / rsi / group / plan      */
+/* ==================================================================== */
+const DEMO_DATA = {
+  nodes: [
+    { id: 'session:a1', kind: 'session', label: '会话 Alpha', position: [0, 5, 0],
+      metrics: { 记忆: 12, 消息: 34, token: '8.2k' } },
+    { id: 'm:1', kind: 'semantic', label: '部署约定：端口 3080', position: [-7, 10, 3],
+      metrics: { 层: 'semantic', 重要性: 8, 召回: 34 } },
+    { id: 'm:2', kind: 'semantic', label: '用户偏好：中文界面', position: [6.5, 11, -2],
+      metrics: { 层: 'semantic', 重要性: 7, 召回: 21 } },
+    { id: 'm:3', kind: 'episodic', label: '第 12 轮：修复令牌', position: [9, 6, 4],
+      metrics: { 层: 'episodic', 会话: 'a2' } },
+    { id: 'm:4', kind: 'episodic', label: '第 3 轮：讨论星图', position: [-9, 5, -4],
+      metrics: { 层: 'episodic', 会话: 'a3' } },
+    { id: 'rsi:1', kind: 'rsi', label: 'RSI 异常：重复调用', position: [4.5, -7, 3],
+      metrics: { 质量: 'bad', 工具: 'memory_recall', 次数: 3 } },
+    { id: 'rsi:2', kind: 'rsi', label: 'RSI 异常：超时', position: [-4.5, -9, -3],
+      metrics: { 质量: 'bad', 工具: 'plan_submit', 耗时: '31s' } },
+    { id: 'grp:1', kind: 'group', label: '微聊群 · 工作区', position: [0, 0.5, 6],
+      metrics: { 消息: 42, 活跃会话: 4 } },
+    { id: 'plan:1', kind: 'plan', label: '方案：重构管线', position: [-5.5, 2, 7],
+      metrics: { 方案数: 3, 投票: 5 } },
+    { id: 'vault:1', kind: 'vault', label: '秘密协议 · 发布密钥', position: [0, -12.5, 0],
+      metrics: { 加密: 'none', 读取: '需批准' } },
+    { id: 'skill:1', kind: 'skill', label: '技能卡：先测后排', position: [8, 12.5, 2],
+      metrics: { 状态: '已验证', 成功率: '6/8' } }
+  ],
+  edges: [
+    { source: 'session:a1', target: 'm:1', kind: 'semantic' },
+    { source: 'session:a1', target: 'm:2', kind: 'semantic' },
+    { source: 'session:a1', target: 'm:3', kind: 'episodic' },
+    { source: 'session:a1', target: 'm:4', kind: 'episodic' },
+    { source: 'session:a1', target: 'grp:1', kind: 'group' },
+    { source: 'session:a1', target: 'plan:1', kind: 'plan' },
+    { source: 'm:3', target: 'rsi:1', kind: 'rsi' },
+    { source: 'm:4', target: 'rsi:2', kind: 'rsi' },
+    { source: 'grp:1', target: 'plan:1', kind: 'group' },
+    { source: 'vault:1', target: 'grp:1', kind: 'vault' },
+    { source: 'skill:1', target: 'm:1', kind: 'skill' },
+    { source: 'skill:1', target: 'session:a1', kind: 'skill' },
+    { source: 'm:2', target: 'skill:1', kind: 'skill' }
+  ]
+};
+
+/* ==================================================================== */
+/*  启动：树 + 后期 Bloom                                                */
+/* ==================================================================== */
+const stage = document.getElementById('stage');
+const inPlugin = location.pathname.indexOf('/dsh-nautilus') === 0;
+const logoUrl = inPlugin ? '/dsh-nautilus/star-asset?p=logo.png' : 'logo.png';
+const tree = new GalaxyTree(stage, { height: 26, autoRotate: true, autoRotateSpeed: 0.022, logoUrl });
+tree.orbit.radius = 34;
+tree.orbit.phi = 0.12;
+tree.orbit.theta = 0.62;
+tree.setData(DEMO_DATA);
+
+const composer = new EffectComposer(tree.renderer);
+composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+composer.setSize(stage.clientWidth || window.innerWidth, stage.clientHeight || window.innerHeight);
+composer.addPass(new RenderPass(tree.scene, tree.camera));
+const bokeh = new BokehPass(tree.scene, tree.camera, { focus: 62.0, aperture: 0.0004, maxblur: 0.002 });
+composer.addPass(bokeh);
+(function followFocus() {
+  requestAnimationFrame(followFocus);
+  if (bokeh.uniforms && bokeh.uniforms.focus) bokeh.uniforms.focus.value = tree.camera.position.length();
+})();
+const bloom = new UnrealBloomPass(
+  new THREE.Vector2(stage.clientWidth || window.innerWidth, stage.clientHeight || window.innerHeight),
+  0.95, 0.65, 0.62
+);
+composer.addPass(bloom);
+tree.composer = composer;
+
+window.addEventListener('resize', () => {
+  composer.setSize(stage.clientWidth || window.innerWidth, stage.clientHeight || window.innerHeight);
+});
+
+window.__tree = tree;
+
+/* ================= 高维入场 CG + 侧栏 ================= */
+const style = document.createElement('style');
+style.textContent = `
+.nau-cg{position:fixed;inset:0;z-index:30;background:radial-gradient(circle at 50% 45%,#071523 0%,#02040a 70%);display:grid;place-items:center;overflow:hidden;transition:opacity 1s}
+.nau-cg canvas{position:absolute;inset:0;width:100%;height:100%}
+.nau-cg .hud{position:relative;text-align:center;color:#cfefff;font-family:ui-monospace,Consolas,monospace;text-shadow:0 0 18px rgba(80,200,255,.5)}
+.nau-cg .hud h1{margin:0;font-size:22px;letter-spacing:.55em;font-weight:400;color:#eafcff}
+.nau-cg .hud p{margin:14px 0 0;font-size:10.5px;letter-spacing:.35em;color:#6fb8d6}
+.nau-cg .bar{width:260px;height:2px;background:rgba(120,220,255,.18);margin:24px auto 0;overflow:hidden}
+.nau-cg .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#38f0ff,#b06bff);animation:cgload 5.2s linear forwards}
+@keyframes cgload{to{width:100%}}
+.nau-cg.done{opacity:0;pointer-events:none}
+.nau-rail{position:fixed;right:10px;top:70px;bottom:70px;width:34px;z-index:7;display:flex;flex-direction:column;align-items:center;gap:8px;color:#6fb8d6;font:9px/1 ui-monospace,monospace}
+.nau-rail .track{flex:1;width:2px;background:rgba(90,200,255,.18);position:relative;border-radius:2px}
+.nau-rail input{position:absolute;left:-14px;top:-4px;width:30px;height:calc(100% + 8px);writing-mode:vertical-lr;direction:rtl;opacity:0;cursor:ns-resize}
+.nau-rail .knob{position:absolute;left:-4px;width:10px;height:10px;border-radius:50%;background:#8ff6ff;box-shadow:0 0 12px #38f0ff;transform:translateY(-50%)}
+.nau-panel{position:fixed;right:56px;top:80px;bottom:70px;width:214px;z-index:6;display:flex;flex-direction:column;gap:6px;color:#dffbff;font:11px/1.5 system-ui,sans-serif;overflow:auto}
+.nau-group{border:1px solid rgba(56,240,255,.25);border-radius:10px;background:rgba(6,14,26,.62);backdrop-filter:blur(12px);overflow:hidden}
+.nau-group>button{all:unset;display:flex;justify-content:space-between;padding:7px 10px;cursor:pointer;color:#bfeaff;font-weight:600;width:100%;box-sizing:border-box}
+.nau-group>button:hover{background:rgba(56,240,255,.08)}
+.nau-list{display:none;padding:2px 6px 6px;border-top:1px solid rgba(56,240,255,.12)}
+.nau-group.open .nau-list{display:block}
+.nau-item{display:block;width:100%;text-align:left;padding:4px 6px;border-radius:6px;color:#8fc9da;background:none;border:0;cursor:pointer;font:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nau-item:hover{background:rgba(56,240,255,.12);color:#eaffff}
+`;
+document.head.appendChild(style);
+
+// —— 高维入场 CG：扫描 → 身份确认 → 超几何变形 → DSH 大脑 → Nautilus 螺旋 → 欢迎回来 ——
+const cg = document.createElement('div');
+cg.className = 'nau-cg';
+cg.innerHTML = '<canvas></canvas>';
+document.body.appendChild(cg);
+const cv = cg.querySelector('canvas');
+const ctx2 = cv.getContext('2d');
+const resizeCg = () => { cv.width = innerWidth; cv.height = innerHeight; };
+resizeCg(); addEventListener('resize', resizeCg);
+
+const cgClamp = (v) => Math.min(1, Math.max(0, v));
+const ease = (v) => v * v * (3 - 2 * v);
+const spaced = (str, x, y, size, alpha, spacing, color, align) => {
+  ctx2.save();
+  ctx2.font = '300 ' + size + 'px ui-monospace, Consolas, monospace';
+  ctx2.fillStyle = color || '#d8f6ff';
+  ctx2.globalAlpha = alpha;
+  ctx2.textAlign = 'left';
+  const chars = [...str];
+  const widths = chars.map((c) => ctx2.measureText(c).width);
+  const total = widths.reduce((a, b) => a + b, 0) + spacing * (chars.length - 1);
+  let cx = align === 'center' ? x - total / 2 : x;
+  chars.forEach((c, i) => { ctx2.fillText(c, cx, y); cx += widths[i] + spacing; });
+  ctx2.restore();
+};
+
+// 二十面体
+const ICO = [];
+for (let i = 0; i < 12; i += 1) {
+  const phi = Math.acos(1 - 2 * (i + 0.5) / 12);
+  const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+  ICO.push([Math.sin(phi) * Math.cos(theta), Math.cos(phi), Math.sin(phi) * Math.sin(theta)]);
+}
+// 四维超立方体
+const TESS = [];
+for (let i = 0; i < 16; i += 1) TESS.push([(i & 1) ? 1 : -1, (i & 2) ? 1 : -1, (i & 4) ? 1 : -1, (i & 8) ? 1 : -1]);
+const TESS_EDGES = [];
+for (let i = 0; i < 16; i += 1) for (let j = i + 1; j < 16; j += 1) {
+  let diff = 0; for (let k = 0; k < 4; k += 1) if (TESS[i][k] !== TESS[j][k]) diff += 1;
+  if (diff === 1) TESS_EDGES.push([i, j]);
+}
+
+const PUFTS = [];
+for (let i = 0; i < 2600; i += 1) {
+  const a = Math.random() * Math.PI * 2;
+  const b = Math.acos(2 * Math.random() - 1);
+  PUFTS.push({ x: Math.sin(b) * Math.cos(a), y: Math.cos(b), z: Math.sin(b) * Math.sin(a), seed: Math.random() });
+}
+let ATTRACTORS = [];
+const WHALE = (() => {
+  const off = document.createElement('canvas');
+  off.width = 360; off.height = 200;
+  const g = off.getContext('2d');
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.moveTo(40, 110);
+  g.bezierCurveTo(70, 60, 170, 55, 235, 90);
+  g.bezierCurveTo(260, 100, 285, 115, 320, 95);
+  g.bezierCurveTo(305, 130, 270, 148, 235, 140);
+  g.bezierCurveTo(195, 170, 120, 168, 80, 140);
+  g.bezierCurveTo(58, 132, 42, 120, 40, 110);
+  g.closePath();
+  g.fill();
+  g.beginPath(); g.moveTo(165, 70); g.lineTo(195, 20); g.lineTo(220, 78); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(300, 110); g.lineTo(345, 80); g.lineTo(338, 122); g.right; g.closePath(); g.fill();
+  const data = g.getImageData(0, 0, 360, 200).data;
+  const pts = [];
+  for (let y = 0; y < 200; y += 3) for (let x = 0; x < 360; x += 3) {
+    if (data[(y * 360 + x) * 4 + 3] > 128) pts.push([x - 180, y - 100]);
+  }
+  return pts;
+})();
+const LOGO_POINTS = [];
+{
+  const logoImg = new Image();
+  logoImg.onload = () => {
+    const off = document.createElement('canvas');
+    off.width = 256; off.height = 256;
+    const g = off.getContext('2d');
+    g.drawImage(logoImg, 0, 0, 256, 256);
+    const data = g.getImageData(0, 0, 256, 256).data;
+    for (let y = 0; y < 256; y += 4) for (let x = 0; x < 256; x += 4) {
+      const o = (y * 256 + x) * 4; const lum = (data[o] + data[o + 1] + data[o + 2]) / 3; if (data[o + 3] > 110 && lum < 110) LOGO_POINTS.push([(x - 128) / 120, (y - 128) / 120]);
+    }
+  };
+  logoImg.src = '/dsh-nautilus/star-asset?p=logo.png';
+}
+const FRACTAL_TINTS = ['rgba(80,150,255,0.07)','rgba(140,110,255,0.07)','rgba(255,190,90,0.06)','rgba(80,220,200,0.07)'];
+let FRACTAL_TINT = FRACTAL_TINTS[0];
+const sierpinski = (g, x, y, size, depth, rot) => {
+  if (depth === 0 || size < 2) return;
+  g.strokeStyle = FRACTAL_TINT; g.lineWidth = 1;
+  g.beginPath();
+  for (let i = 0; i < 3; i += 1) {
+    const a = rot + (i * Math.PI * 2) / 3;
+    const px = x + Math.cos(a) * size, py = y + Math.sin(a) * size;
+    if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+  }
+  g.closePath(); g.stroke();
+  for (let i = 0; i < 3; i += 1) {
+    const a = rot + (i * Math.PI * 2) / 3;
+    sierpinski(g, x + Math.cos(a) * size * 0.5, y + Math.sin(a) * size * 0.5, size * 0.5, depth - 1, rot + 0.08);
+  }
+};
+const OCTA = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+const mb = document.createElement('canvas'); mb.width = 180; mb.height = 110;
+const mg = mb.getContext('2d'); const mbImg = mg.createImageData(180, 110); let mbFrame = 0;
+const MB_TINTS = [[20, 90, 160], [100, 60, 190], [170, 120, 40], [40, 150, 140]];
+let MB_TINT = MB_TINTS[0];
+const renderMandelbrot = (zoom, ox, oy) => {
+  for (let y = 0; y < 110; y += 1) for (let x = 0; x < 180; x += 1) {
+    const cr = ox + (x - 90) / (55 * zoom), ci = oy + (y - 55) / (55 * zoom);
+    let zr = 0, zi = 0, it = 0;
+    while (zr * zr + zi * zi < 4 && it < 34) { const t2 = zr * zr - zi * zi + cr; zi = 2 * zr * zi + ci; zr = t2; it += 1; }
+    const o = (y * 180 + x) * 4;
+    const v = it / 34;
+    mbImg.data[o] = MB_TINT[0] + v * 60; mbImg.data[o + 1] = MB_TINT[1] + v * 110; mbImg.data[o + 2] = MB_TINT[2] + v * 80; mbImg.data[o + 3] = 255;
+  }
+  mg.putImageData(mbImg, 0, 0);
+};
+const started = performance.now();
+let cgRaf = 0;
+const TOTAL = 11.0;
+const drawCg = () => {
+  const t = ((performance.now() - started) / 1000) * 0.72;
+  const w = cv.width, h = cv.height;
+  if (t > TOTAL) { cg.classList.add('done'); setTimeout(() => cg.remove(), 1100); cancelAnimationFrame(cgRaf); return; }
+  cgRaf = requestAnimationFrame(drawCg);
+  const cx = w / 2, cy = h * 0.45;
+  const R = Math.min(w, h) * 0.17;
+  ctx2.clearRect(0, 0, w, h);
+
+  if (mbFrame % 3 === 0) renderMandelbrot(1.4 + Math.sin(t * 0.08) * 0.5, -0.72, 0.12); mbFrame += 1;
+  ctx2.globalAlpha = 0.16; ctx2.drawImage(mb, 0, 0, w, h); ctx2.globalAlpha = 1;
+  for (let i = 0; i < 26; i += 1) {
+    const seed = i * 1.7;
+    ctx2.strokeStyle = i % 3 === 0 ? 'rgba(150,110,255,0.12)' : 'rgba(80,200,255,0.10)';
+    ctx2.lineWidth = 0.8;
+    ctx2.beginPath();
+    ctx2.moveTo(0, h * (0.12 + 0.03 * Math.sin(t * 0.4 + seed)));
+    ctx2.bezierCurveTo(w * 0.33, h * (0.5 + 0.4 * Math.sin(t * 0.25 + seed)), w * 0.66, h * (0.5 + 0.4 * Math.cos(t * 0.2 + seed)), w, h * (0.88 - 0.03 * Math.cos(t * 0.35 + seed)));
+    ctx2.stroke();
+  }
+  // letterbox
+  ctx2.fillStyle = "rgba(0,0,0,0.88)";
+  ctx2.fillRect(0, 0, w, h * 0.055);
+  ctx2.fillRect(0, h - h * 0.055, w, h * 0.055);
+  // 背景网格与扫描
+  ctx2.save();
+  ctx2.strokeStyle = 'rgba(60,180,220,0.06)'; ctx2.lineWidth = 1;
+  for (let x = 0; x < w; x += 46) { ctx2.beginPath(); ctx2.moveTo(x, 0); ctx2.lineTo(x, h); ctx2.stroke(); }
+  for (let y = 0; y < h; y += 46) { ctx2.beginPath(); ctx2.moveTo(0, y); ctx2.lineTo(w, y); ctx2.stroke(); }
+  ctx2.restore();
+
+  const phase = t < 2.2 ? 0 : t < 3.1 ? 1 : t < 6.0 ? 2 : t < 8.6 ? 3 : 4;
+  MB_TINT = MB_TINTS[Math.min(3, phase)];
+  const scanAlpha = phase === 0 ? 0.5 : phase === 1 ? 0.8 : 0;
+  // === 新增画面层 ===
+  for (let i = 0; i < 90; i += 1) {
+    const sx = (i * 197 + t * 6) % w, sy = (i * 83) % h;
+    ctx2.globalAlpha = 0.12 + 0.12 * Math.sin(t * 1.7 + i);
+    ctx2.fillStyle = '#9fdcff'; ctx2.fillRect(sx, sy, 1.2, 1.2);
+  }
+  ctx2.globalAlpha = 1;
+  for (let i = 0; i < 3; i += 1) {
+    ctx2.beginPath();
+    const amp = 30 + i * 18;
+    for (let x = 0; x <= w; x += 20) {
+      const y = h * (0.3 + i * 0.12) + Math.sin(x * 0.004 + t * (0.3 + i * 0.1)) * amp;
+      if (x === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+    }
+    ctx2.strokeStyle = i === 0 ? 'rgba(80,255,200,0.10)' : i === 1 ? 'rgba(90,160,255,0.10)' : 'rgba(180,110,255,0.08)';
+    ctx2.lineWidth = 12 + i * 6; ctx2.stroke();
+  }
+  ctx2.font = '9px ui-monospace, monospace';
+  for (let i = 0; i < 46; i += 1) {
+    const colX = (i * 41) % w;
+    const speed = 40 + (i % 7) * 18;
+    const y0 = ((t * speed + i * 97) % (h + 120)) - 60;
+    for (let k = 0; k < 6; k += 1) {
+      ctx2.globalAlpha = Math.max(0, 0.18 - k * 0.02) * (phase >= 2 ? 0.6 : 1);
+      ctx2.fillStyle = k === 0 ? '#9dffd0' : '#3f9f8a';
+      ctx2.fillText(((i + k + Math.floor(t * 6)) % 3 === 0) ? '1' : '0', colX, y0 - k * 12);
+    }
+  }
+  ctx2.globalAlpha = 1;
+  for (const at of [2.2, 6.0, 8.6]) {
+    const age = t - at;
+    if (age < 0 || age > 1.6) continue;
+    const k2 = age / 1.6;
+    for (let ring = 0; ring < 3; ring += 1) {
+      ctx2.strokeStyle = 'rgba(140,230,255,' + (0.45 * (1 - k2) * (1 - ring / 4)) + ')';
+      ctx2.lineWidth = 1.4;
+      ctx2.beginPath(); ctx2.arc(cx, cy, R * (0.4 + k2 * (2.6 + ring * 0.5)), 0, Math.PI * 2); ctx2.stroke();
+    }
+  }
+  if (phase === 1) {
+    for (let i = 0; i < 5; i += 1) {
+      const yy = h * 0.16 + i * 6;
+      ctx2.globalAlpha = 0.25 * Math.random();
+      ctx2.fillStyle = i % 2 ? 'rgba(120,255,200,1)' : 'rgba(255,80,140,0.8)';
+      ctx2.fillRect(cx - 180 + Math.random() * 120, yy, 90, 2);
+    }
+    ctx2.globalAlpha = 1;
+  }
+  {
+    const sweep = ((t * 0.35) % 1.4) * w - w * 0.2;
+    const lg = ctx2.createLinearGradient(sweep, 0, sweep + w * 0.18, h);
+    lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(200,240,255,0.06)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx2.fillStyle = lg; ctx2.fillRect(0, 0, w, h);
+  }
+  ctx2.strokeStyle = 'rgba(120,230,255,0.35)'; ctx2.lineWidth = 1;
+  const bx = 44, by = 44, bl = 26;
+  [[bx, by, 1, 1], [w - bx, by, -1, 1], [bx, h - by, 1, -1], [w - bx, h - by, -1, -1]].forEach(([x0, y0, dx, dy]) => {
+    ctx2.beginPath(); ctx2.moveTo(x0, y0 + dy * bl); ctx2.lineTo(x0, y0); ctx2.lineTo(x0 + dx * bl, y0); ctx2.stroke();
+  });
+  ctx2.globalAlpha = 0.12;
+  ctx2.beginPath(); ctx2.arc(cx, cy, R * 1.9, 0, Math.PI * 2); ctx2.stroke();
+  ctx2.globalAlpha = 0.25;
+  ctx2.beginPath(); ctx2.moveTo(cx - 8, cy); ctx2.lineTo(cx + 8, cy); ctx2.moveTo(cx, cy - 8); ctx2.lineTo(cx, cy + 8); ctx2.stroke();
+  ctx2.globalAlpha = 1;
+  ctx2.beginPath(); ctx2.arc(cx, cy, R * 2.1, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, t / TOTAL));
+  ctx2.strokeStyle = 'rgba(120,240,255,0.5)'; ctx2.lineWidth = 2; ctx2.stroke();
+  for (let i = 0; i < 160; i += 1) {
+    ctx2.globalAlpha = Math.random() * 0.05;
+    ctx2.fillStyle = '#ffffff'; ctx2.fillRect(Math.random() * w, Math.random() * h, 1, 1);
+  }
+  ctx2.globalAlpha = 1;
+  const vg = ctx2.createRadialGradient(cx, cy, Math.min(w, h) * 0.25, cx, cy, Math.max(w, h) * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx2.fillStyle = vg; ctx2.fillRect(0, 0, w, h);
+
+
+  // 扫描线（只在第一阶段）
+  if (phase <= 1) {
+    const sy = ((t * 0.9) % 1) * h;
+    const g = ctx2.createLinearGradient(0, sy - 60, 0, sy + 6);
+    g.addColorStop(0, 'rgba(56,240,255,0)'); g.addColorStop(1, 'rgba(56,240,255,0.30)');
+    ctx2.fillStyle = g; ctx2.fillRect(0, sy - 60, w, 66);
+    ctx2.fillStyle = 'rgba(120,255,210,' + scanAlpha + ')'; ctx2.fillRect(0, sy - 1, w, 1.4);
+  }
+
+  // 二十面体（0-2.2 主，2.2-6 淡出）
+  const icoAlpha = phase <= 1 ? 0.85 : (1 - cgClamp((t - 2.2) / 1.4)) * 0.6;
+  if (icoAlpha > 0.01) {
+    ctx2.save(); ctx2.translate(cx, cy);
+    const rotY = t * 0.65, rotX = t * 0.4;
+    const p = ICO.map(([x, y, z]) => {
+      const x1 = x * Math.cos(rotY) - z * Math.sin(rotY);
+      const z1 = x * Math.sin(rotY) + z * Math.cos(rotY);
+      const y1 = y * Math.cos(rotX) - z1 * Math.sin(rotX);
+      const z2 = y * Math.sin(rotX) + z1 * Math.cos(rotX);
+      const s = R * (1 + z2 * 0.22);
+      return [x1 * s, y1 * s];
+    });
+    ctx2.strokeStyle = 'rgba(90,220,255,' + icoAlpha + ')'; ctx2.lineWidth = 1;
+    for (let i = 0; i < p.length; i += 1) for (let j = i + 1; j < p.length; j += 1) {
+      if (Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]) < R * 1.15) { ctx2.globalAlpha = 0.22; ctx2.beginPath(); ctx2.moveTo(p[i][0], p[i][1]); ctx2.lineTo(p[j][0], p[j][1]); ctx2.stroke(); }
+    }
+    ctx2.globalAlpha = 1;
+    for (const [x, y] of p) { ctx2.beginPath(); ctx2.arc(x, y, 1.4, 0, Math.PI * 2); ctx2.fillStyle = 'rgba(200,250,255,' + icoAlpha + ')'; ctx2.fill(); }
+    ATTRACTORS = p.map(([x, y]) => [cx + x, cy + y]);
+    ctx2.restore();
+  }
+
+  // 超立方体（2.6-8.6 主）
+  const tessAlpha = phase >= 1 ? cgClamp((t - 2.6) / 1.2) * (1 - cgClamp((t - 8.0) / 1.2)) : 0;
+  if (tessAlpha > 0.01) {
+    ctx2.save(); ctx2.translate(cx, cy);
+    const a = t * 0.55, b = t * 0.37;
+    const proj = TESS.map(([x, y, z, w4]) => {
+      const x1 = x * Math.cos(a) - w4 * Math.sin(a);
+      const w1 = x * Math.sin(a) + w4 * Math.cos(a);
+      const y1 = y * Math.cos(b) - z * Math.sin(b);
+      const z1 = y * Math.sin(b) + z * Math.cos(b);
+      const k = 2.6 / (3.2 - w1);
+      return [x1 * k * R * 0.85, y1 * k * R * 0.85];
+    });
+    ctx2.strokeStyle = 'rgba(140,120,255,' + tessAlpha + ')'; ctx2.lineWidth = 1.1;
+    for (const [i, j] of TESS_EDGES) {
+      ctx2.globalAlpha = tessAlpha * 0.5;
+      ctx2.beginPath(); ctx2.moveTo(proj[i][0], proj[i][1]); ctx2.lineTo(proj[j][0], proj[j][1]); ctx2.stroke();
+    }
+    ctx2.globalAlpha = 1;
+    for (const [x, y] of proj) { ctx2.beginPath(); ctx2.arc(x, y, 1.5, 0, Math.PI * 2); ctx2.fillStyle = 'rgba(190,170,255,' + tessAlpha + ')'; ctx2.fill(); }
+    ATTRACTORS = proj.map(([x, y]) => [cx + x, cy + y]);
+    ctx2.restore();
+  }
+
+  // 八面体（第二段几何）
+  if (t > 6.4 && t < 8.0) {
+    const k = cgClamp((t - 6.4) / 0.7) * (1 - cgClamp((t - 8.4) / 0.4));
+    ctx2.save(); ctx2.translate(cx, cy);
+    const a = t * 0.7, c2 = t * 0.45;
+    const pts = OCTA.map(([x, y, z]) => {
+      const x1 = x * Math.cos(a) - z * Math.sin(a);
+      const z1 = x * Math.sin(a) + z * Math.cos(a);
+      const y1 = y * Math.cos(c2) - z1 * Math.sin(c2);
+      return [x1 * R * 1.05, y1 * R * 1.05];
+    });
+    ATTRACTORS = pts.map(([x, y]) => [cx + x, cy + y]);
+    ctx2.strokeStyle = 'rgba(140,220,255,' + k + ')'; ctx2.lineWidth = 1.1;
+    for (let i = 0; i < 6; i += 1) for (let j = i + 1; j < 6; j += 1) {
+      if ((i < 2 && j < 2) || (i >= 2 && i < 4 && j >= 2 && j < 4) || (i >= 4 && j >= 4)) continue;
+      ctx2.globalAlpha = k * 0.6; ctx2.beginPath(); ctx2.moveTo(pts[i][0], pts[i][1]); ctx2.lineTo(pts[j][0], pts[j][1]); ctx2.stroke();
+    }
+    ctx2.restore(); ctx2.globalAlpha = 1;
+  }
+
+  // 第二阶段：身份确认环
+  if (phase === 1) {
+    const k = cgClamp((t - 2.2) / 0.9);
+    for (let i = 0; i < 3; i += 1) {
+      ctx2.strokeStyle = 'rgba(120,255,200,' + (0.7 - i * 0.2) + ')';
+      ctx2.lineWidth = 1.2;
+      ctx2.beginPath(); ctx2.arc(cx, cy, R * (0.6 + k * (1.4 + i * 0.5)), 0, Math.PI * 2); ctx2.stroke();
+    }
+  }
+
+  if (t > 2.9 && t < 6.8 && LOGO_POINTS.length > 60) {
+    ATTRACTORS = LOGO_POINTS.map(([x, y]) => [cx + x * R * 1.55, cy + y * R * 1.55]);
+  }
+
+  // 01 数据流粒子：形成几何体，停留后再变化
+  if (t > 2.0) {
+    const morph = cgClamp((t - 2.2) / 2.4);
+    const fade = 1 - cgClamp((t - 9.2) / 2.6);
+    ctx2.save();
+    ctx2.font = '4px ui-monospace, monospace';
+    ctx2.textAlign = 'center';
+    for (let i = 0; i < PUFTS.length; i += 1) {
+      const puff = PUFTS[i];
+      const att = ATTRACTORS.length > 0 ? ATTRACTORS[i % ATTRACTORS.length] : [cx, cy];
+      const drift = (1 - morph) * R * (2.2 + puff.seed * 1.8);
+      const ox = cx + puff.x * drift;
+      const oy = cy + puff.y * drift;
+      const settle = 1 + Math.sin(t * 1.1 + puff.seed * 12) * 0.02;
+      const x = (ox + (att[0] - ox) * morph) * settle;
+      const y = (oy + (att[1] - oy) * morph) * settle;
+      const glyph = ((i + Math.floor(t * 2.2)) % 9 === 0) ? '1' : '0';
+      const stagger = Math.min(1, Math.max(0, (morph - puff.seed * 0.35) / 0.65));
+      ctx2.globalAlpha = (0.25 + 0.6 * stagger) * fade * (0.7 + 0.3 * Math.sin(t * 2.4 + i));
+      ctx2.fillStyle = i % 3 === 0 ? 'rgba(190,170,255,1)' : 'rgba(140,240,255,1)';
+      ctx2.fillText(glyph, x, y);
+    }
+    ctx2.restore();
+    ctx2.globalAlpha = 1;
+  }
+
+  // DSH 虎鲸徽记：粒子聚成鲸形
+  if (t > 3.0 && t < 6.4) {
+    const scale = R * 1.7 / 180;
+    const pts = LOGO_POINTS.length > 60 ? LOGO_POINTS : WHALE.map(([x, y]) => [x / 180, y / 100]);
+    ATTRACTORS = pts.map(([x, y]) => [cx + x * R * 1.5, cy + y * R * 1.5]);
+    const k = cgClamp((t - 3.0) / 0.8) * (1 - cgClamp((t - 5.9) / 0.5));
+    ctx2.save();
+    ctx2.globalAlpha = k * 0.35;
+    ctx2.strokeStyle = 'rgba(120,240,255,1)';
+    ctx2.lineWidth = 1;
+    ctx2.strokeRect(cx - R * 1.9, cy - R * 1.2, R * 3.8, R * 2.4);
+    ctx2.restore();
+  }
+
+  // 环面纽结（p=2,q=3）
+  if (t > 8.0 && t < 9.6) {
+    const k = cgClamp((t - 8.0) / 0.5) * (1 - cgClamp((t - 9.2) / 0.4));
+    const N = 240;
+    const pts = [];
+    for (let i = 0; i <= N; i += 1) {
+      const u = (i / N) * Math.PI * 2 * 3;
+      const rr = 2 + Math.cos(3 * u);
+      const x = rr * Math.cos(2 * u), y = rr * Math.sin(2 * u), z = Math.sin(3 * u) * 1.6;
+      const a = t * 0.4, b = t * 0.25;
+      const x1 = x * Math.cos(a) - z * Math.sin(a);
+      const z1 = x * Math.sin(a) + z * Math.cos(a);
+      const y1 = y * Math.cos(b) - z1 * Math.sin(b);
+      pts.push([cx + x1 * R * 0.58, cy + y1 * R * 0.58]);
+    }
+    ATTRACTORS = pts.filter((_, i) => i % 8 === 0);
+    ctx2.strokeStyle = 'rgba(120,240,255,' + k + ')'; ctx2.lineWidth = 1.1;
+    ctx2.beginPath(); pts.forEach(([x, y], i) => { if (i === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y); }); ctx2.stroke();
+  }
+
+  // 第四阶段：螺旋 + DSH 徽记
+  if (phase >= 3) {
+    const growth = cgClamp((t - 6.6) / 2.0);
+    ctx2.save(); ctx2.translate(cx, cy);
+    ctx2.strokeStyle = 'rgba(255,214,120,0.85)'; ctx2.lineWidth = 1.6; ctx2.beginPath();
+    const maxTheta = growth * Math.PI * 5.2;
+    for (let theta = 0; theta <= maxTheta; theta += 0.05) {
+      const r = 2.2 * Math.exp(0.20 * theta);
+      const x = Math.cos(theta) * r, y = Math.sin(theta) * r;
+      if (theta === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+    }
+    ctx2.stroke(); ctx2.restore();
+  }
+  // 徽记由粒子完成，这里不再画线框
+
+  // === 线条层 ===
+  ctx2.save();
+  // 1 Lissajous 曲线
+  ctx2.strokeStyle = 'rgba(120,230,255,0.18)'; ctx2.lineWidth = 1; ctx2.beginPath();
+  for (let i = 0; i <= 320; i += 1) {
+    const u = (i / 320) * Math.PI * 2;
+    const x = cx + Math.sin(u * 3 + t) * R * 1.5;
+    const y = cy + Math.sin(u * 2 + t * 0.6) * R;
+    if (i === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+  }
+  ctx2.stroke();
+  // 2 星座连线
+  for (let i = 0; i < 40; i += 1) {
+    const x1 = (i * 197) % w, y1 = (i * 83) % h;
+    const x2 = (i * 311 + 120) % w, y2 = (i * 167 + 60) % h;
+    if (Math.hypot(x1 - x2, y1 - y2) < 220) {
+      ctx2.strokeStyle = 'rgba(110,180,255,0.07)'; ctx2.beginPath(); ctx2.moveTo(x1, y1); ctx2.lineTo(x2, y2); ctx2.stroke();
+    }
+  }
+  // 3 矢量场线
+  ctx2.strokeStyle = 'rgba(90,255,210,0.10)';
+  for (let gx = 0; gx < w; gx += 64) for (let gy = 0; gy < h; gy += 64) {
+    const ang = Math.sin(gx * 0.01 + t * 0.4) + Math.cos(gy * 0.013 - t * 0.3);
+    ctx2.beginPath(); ctx2.moveTo(gx, gy); ctx2.lineTo(gx + Math.cos(ang) * 16, gy + Math.sin(ang) * 16); ctx2.stroke();
+  }
+  // 4 底部示波器
+  ctx2.strokeStyle = 'rgba(120,255,180,0.35)'; ctx2.beginPath();
+  for (let x = 0; x < w; x += 6) {
+    const y = h - 46 + Math.sin(x * 0.02 + t * 4) * 8 * Math.sin(t * 0.7);
+    if (x === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+  }
+  ctx2.stroke();
+  // 5 螺旋线
+  ctx2.strokeStyle = 'rgba(255,210,120,0.12)'; ctx2.beginPath();
+  for (let i = 0; i < 240; i += 1) {
+    const a = i * 0.09 + t * 0.3;
+    const rr = R * 0.3 + i * 0.35;
+    const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr * 0.6;
+    if (i === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+  }
+  ctx2.stroke();
+  // 6 放射激光
+  ctx2.strokeStyle = 'rgba(160,140,255,0.10)';
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i / 12) * Math.PI * 2 + t * 0.15;
+    ctx2.beginPath(); ctx2.moveTo(cx, cy);
+    ctx2.lineTo(cx + Math.cos(a) * Math.max(w, h), cy + Math.sin(a) * Math.max(w, h)); ctx2.stroke();
+  }
+  // 7 纵向光柱
+  for (let i = 0; i < 8; i += 1) {
+    const x = ((i * 173 + t * 40) % w);
+    const grad = ctx2.createLinearGradient(x, 0, x + 26, 0);
+    grad.addColorStop(0, 'rgba(80,200,255,0)'); grad.addColorStop(0.5, 'rgba(80,200,255,0.08)'); grad.addColorStop(1, 'rgba(80,200,255,0)');
+    ctx2.fillStyle = grad; ctx2.fillRect(x, 0, 26, h);
+  }
+  // 8 速度线
+  for (let i = 0; i < 26; i += 1) {
+    const p2 = ((t * 0.5 + i * 0.13) % 1);
+    const y = p2 * h;
+    ctx2.strokeStyle = 'rgba(180,230,255,0.05)'; ctx2.beginPath(); ctx2.moveTo(0, y); ctx2.lineTo(w, y - 30); ctx2.stroke();
+  }
+  // 9 半径刻度
+  for (let i = 0; i < 72; i += 1) {
+    const a = (i / 72) * Math.PI * 2;
+    const inner = R * 2.3, outer = R * (i % 6 === 0 ? 2.42 : 2.36);
+    ctx2.strokeStyle = 'rgba(120,230,255,0.25)';
+    ctx2.beginPath(); ctx2.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner); ctx2.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer); ctx2.stroke();
+  }
+  // 10 轨道尾迹
+  for (let i = 0; i < 5; i += 1) {
+    ctx2.strokeStyle = 'rgba(255,160,220,0.08)'; ctx2.lineWidth = 2;
+    ctx2.beginPath(); ctx2.arc(cx, cy, R * (1.2 + i * 0.35), t * 0.2 + i, t * 0.2 + i + 0.9); ctx2.stroke();
+  }
+  ctx2.restore();
+
+  // === 线条序列：每段只出现一次，按时间推进 ===
+  const WINDOWS = [
+    [0.4, 2.2, 'lattice'], [2.2, 3.4, 'brackets'], [3.4, 5.2, 'veins'],
+    [5.2, 6.4, 'streams'], [6.4, 7.6, 'edges'], [7.6, 8.8, 'splits'],
+    [8.8, 10.0, 'script'], [10.0, 11.2, 'waves'], [11.2, 12.6, 'comets'], [12.6, 15.0, 'curtain'],
+  ];
+  for (const [from, to, kind] of WINDOWS) {
+    if (t < from || t >= to) continue;
+    const k = (t - from) / (to - from);
+    ctx2.lineWidth = 1;
+    if (kind === 'lattice') {
+      ctx2.strokeStyle = 'rgba(90,200,255,' + (0.18 * (1 - k)) + ')';
+      for (let x = 0; x < w; x += 52) { ctx2.beginPath(); ctx2.moveTo(x, 0); ctx2.lineTo(x + 120 * k, h); ctx2.stroke(); }
+    } else if (kind === 'brackets') {
+      ctx2.strokeStyle = 'rgba(120,255,210,' + (0.6 * (1 - k)) + ')';
+      const s = R * (1.1 + k * 1.2);
+      [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([dx,dy]) => {
+        ctx2.beginPath(); ctx2.moveTo(cx + dx * s, cy + dy * s * 0.7); ctx2.lineTo(cx + dx * s * 0.72, cy + dy * s * 0.7); ctx2.stroke();
+      });
+    } else if (kind === 'veins') {
+      ctx2.strokeStyle = 'rgba(160,220,255,' + (0.22 * (1 - k)) + ')';
+      for (let i = 0; i < 14; i += 1) {
+        ctx2.beginPath(); ctx2.moveTo(cx - R * 1.4, cy + (i - 7) * 14);
+        ctx2.bezierCurveTo(cx - R * 0.2, cy + (i - 7) * 24, cx + R * 0.4, cy - (i - 7) * 18, cx + R * 1.5, cy - (i - 7) * 6); ctx2.stroke();
+      }
+    } else if (kind === 'streams') {
+      ctx2.strokeStyle = 'rgba(90,255,190,' + (0.22 * (1 - k)) + ')';
+      for (let i = 0; i < 9; i += 1) {
+        const y0 = h * (0.2 + i * 0.07);
+        ctx2.beginPath(); ctx2.moveTo(0, y0);
+        for (let x = 0; x <= w; x += 40) ctx2.lineTo(x, y0 + Math.sin(x * 0.01 + t * 3 + i) * 14);
+        ctx2.stroke();
+      }
+    } else if (kind === 'edges') {
+      ctx2.strokeStyle = 'rgba(140,170,255,' + (0.45 * (1 - k)) + ')';
+      for (let i = 0; i < 12; i += 1) {
+        const a = (i / 12) * Math.PI * 2 + t * 0.8;
+        ctx2.beginPath(); ctx2.moveTo(cx + Math.cos(a) * R * 1.1, cy + Math.sin(a) * R * 1.1);
+        ctx2.lineTo(cx + Math.cos(a + 0.5) * R * 1.9, cy + Math.sin(a + 0.5) * R * 1.9); ctx2.stroke();
+      }
+    } else if (kind === 'splits') {
+      ctx2.strokeStyle = 'rgba(255,200,120,' + (0.30 * (1 - k)) + ')';
+      for (let i = 0; i < 8; i += 1) {
+        const y = h * (0.2 + i * 0.1);
+        ctx2.beginPath(); ctx2.moveTo(cx - R, y); ctx2.lineTo(cx + R * (0.4 + k), y); ctx2.stroke();
+      }
+    } else if (kind === 'script') {
+      ctx2.strokeStyle = 'rgba(255,230,170,' + (0.35 * (1 - k)) + ')';
+      ctx2.beginPath();
+      for (let a = 0; a < 10 + k * 20; a += 1) {
+        const ang = a * 0.35 + t;
+        const rr = 4 + a * 6;
+        const x = cx + Math.cos(ang) * rr, y = cy + Math.sin(ang) * rr * 0.8;
+        if (a === 0) ctx2.moveTo(x, y); else ctx2.lineTo(x, y);
+      }
+      ctx2.stroke();
+    } else if (kind === 'waves') {
+      ctx2.strokeStyle = 'rgba(120,200,255,' + (0.18 * (1 - k)) + ')';
+      for (let i = 0; i < 5; i += 1) {
+        ctx2.beginPath();
+        for (let x = 0; x <= w; x += 16) ctx2.lineTo(x, h * 0.5 + Math.sin(x * 0.012 + t * 2 + i) * (60 + i * 12));
+        ctx2.stroke();
+      }
+    } else if (kind === 'comets') {
+      ctx2.strokeStyle = 'rgba(255,150,220,' + (0.35 * (1 - k)) + ')';
+      for (let i = 0; i < 6; i += 1) {
+        const a0 = t * 0.7 + i * 1.1, a1 = a0 - 0.25;
+        ctx2.beginPath(); ctx2.arc(cx, cy, R * (1.1 + i * 0.22), a1, a0); ctx2.stroke();
+      }
+    } else if (kind === 'curtain') {
+      ctx2.strokeStyle = 'rgba(90,240,255,' + (0.3 * (1 - k)) + ')';
+      for (let i = 0; i < 24; i += 1) {
+        const x = (i / 23) * w;
+        ctx2.beginPath(); ctx2.moveTo(x, 0); ctx2.lineTo(x + Math.sin(i + t) * 20, h * (0.2 + 0.8 * k)); ctx2.stroke();
+      }
+    }
+  }
+
+  // 文字排版
+  if (phase === 0) {
+    spaced('NAUTILUS', cx, h * 0.17, 20, 0.9, 10, '#e8fbff', 'center');
+    spaced('SCANNING NEURAL SIGNATURE', cx, h * 0.21, 10, 0.55, 5, '#6fc9e6', 'center');
+    spaced('LATTICE ' + (t * 37 % 999).toFixed(0).padStart(3, '0') + ' / THETA 0.' + ((t * 13) % 90 + 10).toFixed(0), 60, h - 70, 9, 0.45, 2, '#4f9ab5');
+  } else if (phase === 1) {
+    spaced('IDENTITY CONFIRMED', cx, h * 0.17, 16, 0.95, 8, '#7dffd0', 'center');
+    spaced('CLEARANCE: ADMINISTRATOR', cx, h * 0.21, 9.5, 0.6, 4, '#7dffd0', 'center');
+  } else if (phase === 2) {
+    spaced('DEEPSEEK HARNESS', cx, h * 0.17, 19, 0.95, 9, '#e8fbff', 'center');
+    spaced('COGNITIVE CORE CONSTRUCTED', cx, h * 0.21, 9.5, 0.6, 4, '#9fb8ff', 'center');
+  } else if (phase === 3) {
+    spaced('Nautilus', cx, h * 0.17, 22, 0.95, 10, '#fff0c8', 'center');
+    spaced('LEARNING LAYER · SYSTEM NOMINAL', cx, h * 0.21, 9.5, 0.6, 4, '#ffcf8a', 'center');
+  } else {
+    const k = cgClamp((t - 8.6) / 0.7);
+    spaced('WELCOME BACK,', cx, h * 0.72, 13, k * 0.8, 6, '#bfeaff', 'center');
+    spaced('ADMINISTRATOR', cx, h * 0.78, 26, k, 14, '#eafcff', 'center');
+  }
+
+  // 进度条
+  ctx2.fillStyle = 'rgba(120,220,255,0.16)'; ctx2.fillRect(w / 2 - 130, h - 54, 260, 1.5);
+  ctx2.fillStyle = 'rgba(120,240,255,0.9)'; ctx2.fillRect(w / 2 - 130, h - 54, 260 * cgClamp(t / TOTAL), 1.5);
+  ctx2.font = '9px ui-monospace, monospace'; ctx2.fillStyle = 'rgba(120,200,220,0.5)';
+  ctx2.fillText('SYS//' + Math.min(100, Math.round(t / TOTAL * 100)).toString().padStart(2, '0') + '%', w / 2 + 145, h - 50);
+};
+drawCg();
+cg.addEventListener('click', () => { cg.classList.add('done'); setTimeout(() => cg.remove(), 900); });
+
+// —— 一整条垂直视角轨道（平移视角，不缩放）——
+const rail = document.createElement('div');
+rail.className = 'nau-rail';
+rail.innerHTML = '<span>VIEW</span><div class="track"><div class="knob" style="top:50%"></div><input type="range" min="0" max="100" value="50"></div><span>Y</span>';
+document.body.appendChild(rail);
+const railInput = rail.querySelector('input');
+const knob = rail.querySelector('.knob');
+const applyPan = () => {
+  const v = Number(railInput.value) / 100;
+  tree.viewPanY = (0.5 - v) * 40;
+  knob.style.top = (100 - v * 100) + '%';
+};
+railInput.addEventListener('input', applyPan);
+
+// —— 功能分组面板 ——
+const panel = document.createElement('div');
+panel.className = 'nau-panel';
+document.body.appendChild(panel);
+const GROUPS = [['会话', ['session']], ['记忆', ['semantic', 'episodic']], ['技能', ['skill']], ['群聊', ['group']], ['方案', ['plan']], ['协议', ['vault']], ['异常', ['rsi']]];
+for (const [label, kinds] of GROUPS) {
+  const items = tree.nodes.filter((node) => kinds.includes(node.kind));
+  const group = document.createElement('div'); group.className = 'nau-group';
+  const head = document.createElement('button'); head.innerHTML = '<span>' + label + '</span><span>' + items.length + '</span>';
+  const list = document.createElement('div'); list.className = 'nau-list';
+  head.addEventListener('click', () => group.classList.toggle('open'));
+  for (const item of items) {
+    const row = document.createElement('button'); row.className = 'nau-item'; row.textContent = item.label || item.id;
+    row.addEventListener('click', () => tree.focusNode(item.id, 3.2));
+    list.appendChild(row);
+  }
+  group.append(head, list); panel.appendChild(group);
+}
+
+</script>
+</body>
+</html>

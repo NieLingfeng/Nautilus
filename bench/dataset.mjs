@@ -1,4 +1,6 @@
 import fs from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 const now = Date.now()
 const rows = [
   // 图扩展用：两条共享 build.sh，但词面不重叠
@@ -27,9 +29,10 @@ const records = rows.map((row, index) => ({
   updatedAt: now - (rows.length - index) * 60000,
   ...(row.id === 's1' ? { supersededBy: 's2' } : {}), ...(row.id === 's3' ? { supersededBy: 's4' } : {}),
 }))
-const base = new URL('./data', import.meta.url).pathname
-for (const dir of [base + '/a', base + '/b']) {
+// Windows 上 URL.pathname 是 /C:/... 且百分号编码，必须用 fileURLToPath 才能落盘
+const base = fileURLToPath(new URL('./data/', import.meta.url))
+for (const dir of [join(base, 'a'), join(base, 'b')]) {
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(dir + '/memories.jsonl', records.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  fs.writeFileSync(join(dir, 'memories.jsonl'), records.map((r) => JSON.stringify(r)).join('\n') + '\n')
 }
 console.log('dataset:', records.length, 'records')

@@ -1,4 +1,6 @@
 import fs from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 async function loadPlugin(root, config) {
   const defs = []
@@ -17,9 +19,9 @@ async function loadPlugin(root, config) {
 
 const ARCH = { graph: true, importance: true, supersedePenalty: true }
 const BASE = { graph: false, importance: false, supersedePenalty: false }
-const base = new URL('./data', import.meta.url).pathname
-const archRecall = await loadPlugin(base + '/a', ARCH)
-const baseRecall = await loadPlugin(base + '/b', BASE)
+const base = fileURLToPath(new URL('./data/', import.meta.url))
+const archRecall = await loadPlugin(join(base, 'a'), ARCH)
+const baseRecall = await loadPlugin(join(base, 'b'), BASE)
 
 const cases = [
   { q: 'build.sh 会先跑什么，脚本放在哪', expect: ['g1', 'g2'], note: '图扩展：两条都要（词面只命中 g2）' },

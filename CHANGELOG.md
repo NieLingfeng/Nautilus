@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.2 — 安全加固 + 性能优化
+
+- 安全（对应社区 issue「/token 越权链」）：不再返回 `Access-Control-Allow-Origin: *`，改为按请求 Origin 精确回显并加 `Vary: Origin`；`/dsh-nautilus/token`、`/whitebox`、`/star-asset` 只放行本机同源或桌面外壳 `dsh-app://app`，拒绝 `Origin: null` 与跨站页面；`/token` 只接受 GET/HEAD；接口令牌改为常量时间比较。
+- 接口令牌每次宿主启动轮换（`~/.dsh/nautilus/api-token` 只保留当前值），泄漏的旧令牌在重启后立即失效。
+- `/star-asset` 补宿主校验与目录逃逸防护（`..`、反斜杠、绝对路径），并加 `nosniff` / `Referrer-Policy`。
+- 性能：`/whitebox-data` 计数改读内存 store（原先每次轮询都把 `memories.jsonl` 全量 `JSON.parse` 一遍）；`readTail` 先切尾部再解析；星图页与 three.js 等静态资源做内存缓存；客户端页面切到后台时暂停 3s/5s 轮询；删除约 710 行已被 `star` iframe 取代的 Canvas 3D 星图死代码。
+- 修复：`POST /api?action=encode` 传 `session` 字符串时被逐字符迭代；群聊消息服务端补 4000 字裁剪；「整理语义」超时从 8s 放宽到 90s（模型抽取经常超过 8s，原逻辑会误判超时）。
+- 体积：`lib/client.js` 135.9KB → 约 105KB。
+
 ## 1.4.0 — 独立工作台窗口
 
 - 右侧栏只保留一个入口：点「Nautilus」看到的是「打开工作台」开关，不再是四个面板。
